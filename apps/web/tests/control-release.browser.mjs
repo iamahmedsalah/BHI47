@@ -413,7 +413,7 @@ try{
     settings={gradesSystemOpen:false,gradesLevelBasis:'student',gradesOpenAt:'2025-11-13T08:00:00Z',gradesCloseAt:'2025-11-14T08:00:00Z',gradesPublishedLevels:['1'],gradesPublishedExamTypes:['final'],gradesVisibilityRules:[]};
     await page.setViewportSize({width:1440,height:1100});
     await page.goto(`${base}/${locale}/admin/grades?view=visibility`);
-    const dialog=page.getByRole('dialog');
+    const dialog=page.getByRole('dialog',{name:text('Results visibility and publication','إتاحة النتائج ونشرها'),exact:true});
     const general=dialog.getByRole('tab',{name:text('General visibility','الإتاحة العامة'),exact:true});
     const schedule=dialog.getByRole('tab',{name:text('Schedule','الجدولة'),exact:true});
     const scope=dialog.getByRole('tab',{name:text('Viewing scope','نطاق العرض'),exact:true});
@@ -436,8 +436,12 @@ try{
     const writesBeforeTabSwitch=visibilityWrites.length;
     await scope.click();
     await dialog.screenshot({path:path.join(output,`visibility-${locale}-scope-desktop.png`)});
-    await dialog.getByRole('button',{name:text('Coursework and instructor quizzes','أعمال السنة والكويزات'),exact:true}).click();
-    await dialog.getByText(text('Choose midterm or final visibility. Coursework is always hidden from students and counts toward the official total. Instructors control quiz visibility.','اختر إظهار الميدترم أو النهائي. أعمال السنة مخفية عن الطالب دائمًا وتُحتسب في المجموع الرسمي. إتاحة الكويزات من اختصاص دكتور المقرر.'),{exact:true}).waitFor();
+    const courseworkHelpName=text('Coursework and instructor quizzes','أعمال السنة والكويزات');
+    await dialog.getByRole('button',{name:courseworkHelpName,exact:true}).click();
+    const courseworkHelp=page.getByRole('dialog',{name:courseworkHelpName,exact:true});
+    await courseworkHelp.getByText(text('Choose midterm or final visibility. Coursework is always hidden from students and counts toward the official total. Instructors control quiz visibility.','اختر إظهار الميدترم أو النهائي. أعمال السنة مخفية عن الطالب دائمًا وتُحتسب في المجموع الرسمي. إتاحة الكويزات من اختصاص دكتور المقرر.'),{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await courseworkHelp.waitFor({state:'hidden'});
     assert.ok(await dialog.evaluate(node=>node.getBoundingClientRect().width<=768),'desktop visibility modal should be at most 768px wide');
     assert.equal(await dialog.getByRole('button',{name:new RegExp(ar?'^(الاختبارات القصيرة|العملي|الشفوي|أعمال السنة) —':'^(Quizzes|Practical|Oral|Coursework) —')}).count(),0);
     assert.equal(visibilityWrites.length,writesBeforeTabSwitch,'changing tabs must not save settings');
@@ -464,8 +468,12 @@ try{
     await scope.click();
     await dialog.getByRole('button',{name:text('Level visibility basis','أساس إتاحة المستوى'),exact:true}).click();
     await page.getByRole('option',{name:text('By course level','حسب مستوى المقرر'),exact:true}).click();
-    await dialog.getByRole('button',{name:text('Level visibility example','مثال على إتاحة المستويات'),exact:true}).click();
-    await dialog.getByText(text('Example: Level 1 course 111 can appear for an enrolled Level 3 student when Level 1 is allowed.','مثال: المقرر 111 من المستوى الأول يظهر لأي طالب مسجّل به عند إتاحة المستوى الأول، حتى لو مستواه الحالي الثالث.'),{exact:true}).waitFor();
+    const levelHelpName=text('Level visibility example','مثال على إتاحة المستويات');
+    await dialog.getByRole('button',{name:levelHelpName,exact:true}).click();
+    const levelHelp=page.getByRole('dialog',{name:levelHelpName,exact:true});
+    await levelHelp.getByText(text('Example: Level 1 course 111 can appear for an enrolled Level 3 student when Level 1 is allowed.','مثال: المقرر 111 من المستوى الأول يظهر لأي طالب مسجّل به عند إتاحة المستوى الأول، حتى لو مستواه الحالي الثالث.'),{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await levelHelp.waitFor({state:'hidden'});
     assert.equal(settings.gradesLevelBasis,'course');
     await dialog.getByRole('button',{name:text('Midterm — Hidden','الميدترم — محجوب'),exact:true}).click();
     await dialog.getByRole('button',{name:text('Midterm — Visible','الميدترم — متاح'),exact:true}).waitFor();
