@@ -202,7 +202,7 @@ export function NotificationDetailsDialog({
             type="button"
             variant="outline"
             onClick={() => onOpenChange(false)}
-            className="w-full sm:w-auto rounded-squircle border-white/15 bg-white/5 hover:bg-white/10 text-foreground text-xs font-semibold cursor-pointer"
+            className="w-full sm:w-auto text-xs font-semibold"
           >
             {isAr ? 'إغلاق' : 'Close'}
           </Button>

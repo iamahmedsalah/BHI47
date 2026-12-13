@@ -302,8 +302,144 @@ async function assertPassRateLayout(page, rate) {
   assert.ok(Math.abs(card.x - toolbar.x) <= 1, `Pass rate must start at the physical left of the toolbar (card x=${card.x}, toolbar x=${toolbar.x})`);
   assert.ok(card.width < 350, `Pass rate card must stay compact (width=${card.width})`);
 }
+async function assertHelpNotePresentation(browser, phone, locale, reviewReason) {
+  const { common, control } = JSON.parse(await fs.readFile(path.join(web, 'src/messages', `${locale}.json`), 'utf8'));
+  const names = [control.entryHelpTitle, control.freezeHelpTitle, control.visibilityHelpTitle];
+  const locate = (page) => {
+    const section = page.locator('[data-control-help-notes]');
+    const toolbar = page.getByTestId('control-workbook-toolbar');
+    const review = toolbar.locator('[data-control-review-note]');
+    const note = review.getByText(reviewReason, { exact: true });
+    const reviewPanel = page.getByRole('dialog', { name: control.reviewNote, exact: true });
+    const triggers = names.map((name) => section.getByRole('button', { name, exact: true }));
+    const panels = names.map((name) => page.getByRole('dialog', { name, exact: true }));
+    return { section, toolbar, review, note, reviewPanel, triggers, panels };
+  };
+  const setTheme = (page, theme) => page.evaluate((value) => {
+    document.documentElement.classList.remove('dark');
+    document.documentElement.dataset.theme = value;
+  }, theme);
+
+  await phone.setViewportSize({ width: 390, height: 844 });
+  const mobile = locate(phone);
+  await mobile.note.waitFor();
+  const mobileSection = await mobile.section.boundingBox();
+  const mobileBoxes = await Promise.all(mobile.triggers.map((trigger) => trigger.boundingBox()));
+  assert.ok(mobileBoxes.every((box) => box.height >= 44 && Math.abs(box.width - mobileSection.width) <= 1));
+  assert.ok(mobileBoxes[1].y > mobileBoxes[0].y && mobileBoxes[2].y > mobileBoxes[1].y);
+  const mobileReview = await mobile.review.boundingBox();
+  const mobileToolbar = await mobile.toolbar.boundingBox();
+  assert.ok(Math.abs(mobileReview.width - mobileToolbar.width) <= 1);
+  const toolbarPosition = () => mobile.toolbar.evaluate((element) => element.getBoundingClientRect().top + window.scrollY);
+  const initialPosition = await toolbarPosition();
+  for (const theme of ['light', 'dark']) {
+    await setTheme(phone, theme);
+    await mobile.triggers[0].tap();
+    assert.equal(await mobile.triggers[0].getAttribute('aria-expanded'), 'true');
+    const panel = mobile.panels[0];
+    await panel.getByText(control.entryHelpBody, { exact: true }).waitFor();
+    assert.equal(await panel.getAttribute('dir'), locale === 'ar' ? 'rtl' : 'ltr');
+    const panelBox = await panel.boundingBox();
+    assert.ok(panelBox.x >= 0 && panelBox.x + panelBox.width <= 391);
+    assert.ok(Math.abs(await toolbarPosition() - initialPosition) <= 1, 'Opening help leaves the toolbar in place');
+    assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    assert.equal(await panel.getByRole('button', { name: common.close, exact: true }).count(), 0);
+    if (theme === 'light') await mobile.triggers[0].tap();
+    else await phone.touchscreen.tap(1, 1);
+    await panel.waitFor({ state: 'hidden' });
+    assert.equal(await mobile.triggers[0].getAttribute('aria-expanded'), 'false');
+
+    await mobile.review.tap();
+    await mobile.reviewPanel.getByText(reviewReason, { exact: true }).waitFor();
+    await mobile.reviewPanel.getByRole('button', { name: common.close, exact: true }).tap();
+    await mobile.reviewPanel.waitFor({ state: 'hidden' });
+    assert.ok(Math.abs(await toolbarPosition() - initialPosition) <= 1);
+  }
+
+  const desktop = await browser.newPage({ viewport: { width: 1366, height: 900 } });
+  try {
+    await desktop.goto(`${base}/${locale}/admin/control/${ids.midterm}`);
+    const wide = locate(desktop);
+    await wide.note.waitFor();
+    const search = wide.toolbar.getByRole('textbox', { name: control.search, exact: true });
+    const missing = wide.toolbar.getByRole('button', { name: control.missing, exact: true });
+    const [review, toolbar, searchBox, missingBox] = await Promise.all([
+      wide.review.boundingBox(),
+      wide.toolbar.boundingBox(),
+      search.boundingBox(),
+      missing.boundingBox(),
+    ]);
+    const center = ({ y, height }) => y + height / 2;
+    assert.ok(Math.abs(center(review) - center(searchBox)) <= 1);
+    assert.ok(Math.abs(center(review) - center(missingBox)) <= 1);
+    const edge = locale === 'ar' ? review.x - toolbar.x : toolbar.x + toolbar.width - review.x - review.width;
+    assert.ok(Math.abs(edge) <= 1, 'The review note sits at the end of the filter row');
+    assert.equal(await wide.review.locator('svg').count(), 1);
+    assert.ok(await wide.note.evaluate((element) =>
+      element.scrollWidth > element.clientWidth &&
+      getComputedStyle(element).textOverflow === 'ellipsis' &&
+      element.clientHeight <= parseFloat(getComputedStyle(element).lineHeight)
+    ));
+    const boxes = await Promise.all(wide.triggers.map((trigger) => trigger.boundingBox()));
+    assert.ok(boxes.every((box) => box.y === boxes[0].y));
+    assert.equal(boxes[0].x > boxes[1].x, locale === 'ar');
+    const readPaint = (button) => button.evaluate(async (node) => {
+      await Promise.all(node.getAnimations().map((animation) => animation.finished));
+      const { backgroundColor, borderColor, color } = getComputedStyle(node);
+      return { backgroundColor, borderColor, color };
+    });
+    const backgroundsByTheme = new Set();
+    for (const theme of ['light', 'dark']) {
+      await desktop.mouse.move(0, 0);
+      await setTheme(desktop, theme);
+      backgroundsByTheme.add((await readPaint(wide.triggers[0])).backgroundColor);
+      const backgrounds = new Set();
+      for (const trigger of wide.triggers) {
+        const resting = await readPaint(trigger);
+        backgrounds.add(resting.backgroundColor);
+        await trigger.hover();
+        const hovered = await readPaint(trigger);
+        assert.notEqual(hovered.backgroundColor, resting.backgroundColor);
+        assert.equal(hovered.color, resting.color);
+        assert.equal(hovered.borderColor, resting.borderColor);
+      }
+      assert.equal(backgrounds.size, wide.triggers.length);
+      await wide.triggers[0].focus();
+      await desktop.keyboard.press('Tab');
+      assert.ok(await wide.triggers[1].evaluate((node) => node.matches(':focus-visible')));
+      await desktop.keyboard.press('Enter');
+      await wide.panels[1].getByRole('note').waitFor();
+      assert.equal(await wide.triggers[1].getAttribute('aria-expanded'), 'true');
+      await desktop.keyboard.press('Escape');
+      await wide.panels[1].waitFor({ state: 'hidden' });
+      assert.equal(await wide.triggers[1].getAttribute('aria-expanded'), 'false');
+      assert.ok(await wide.triggers[1].evaluate((node) => node === document.activeElement));
+    }
+    assert.equal(backgroundsByTheme.size, 2);
+    await wide.review.hover();
+    await wide.reviewPanel.getByText(reviewReason, { exact: true }).waitFor();
+    await wide.reviewPanel.hover();
+    assert.equal(await wide.reviewPanel.isVisible(), true);
+    assert.equal((await wide.toolbar.boundingBox()).height, toolbar.height);
+    await desktop.mouse.move(0, 0);
+    await wide.reviewPanel.waitFor({ state: 'hidden' });
+    await wide.review.press('Enter');
+    await wide.reviewPanel.getByText(reviewReason, { exact: true }).waitFor();
+    await desktop.keyboard.press('Escape');
+    await wide.reviewPanel.waitFor({ state: 'hidden' });
+    await wide.triggers[0].click();
+    await wide.panels[0].waitFor();
+    await desktop.mouse.click(1, 1);
+    await wide.panels[0].waitFor({ state: 'hidden' });
+  } finally {
+    await desktop.close();
+  }
+}
+
 async function assertResponsiveSheetActions(browser) {
+  const reviewReason = ('Review the previous calculation for CS101 and compare the marks against the source workbook. ').repeat(5).trim();
   for (const locale of ['ar', 'en']) {
+    states.midterm.reviewReason = reviewReason;
     const ar = locale === 'ar';
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
@@ -328,6 +464,7 @@ async function assertResponsiveSheetActions(browser) {
         assert.ok(primaryBox?.width >= width - 100 && primaryBox.height >= 44);
         assert.ok(lockBox?.height >= 44 && lockBox.y >= primaryBox.y + primaryBox.height);
       }
+      await assertHelpNotePresentation(browser, page, locale, reviewReason);
       await tools.press('Enter');
       const item = page.getByRole('menuitem', { name: report, exact: true });
       await item.waitFor();
@@ -339,10 +476,17 @@ async function assertResponsiveSheetActions(browser) {
       assert.equal(await back.locator('span').last().innerText(), ar ? 'العودة لقائمة الكشوف' : 'Back to Sheets');
       assert.equal(await tools.isVisible(), false);
       await actions.getByRole('button', { name: report, exact: true }).waitFor();
+
+      states.midterm.reviewReason = ar ? null : '   ';
+      await page.reload();
+      const emptyReview = page.locator('[data-control-review-note]');
+      await emptyReview.getByText(ar ? 'لا توجد ملاحظات' : 'No notes', { exact: true }).waitFor();
+      assert.equal(await emptyReview.evaluate((note) => note.tagName), 'DIV');
     } finally {
       await page.close();
     }
   }
+  delete states.midterm.reviewReason;
 }
 
 async function assertAdministrativeLock(browser) {
@@ -655,16 +799,16 @@ async function assertCourseworkRulesDiagram(browser) {
         await pane.getByRole('button', { name: feature, exact: true }).click();
       }
       const dialog = pane.getByRole('dialog', { name: feature, exact: true });
-      await dialog.getByRole('button', {
-        name: ar ? 'مخطط قواعد احتساب أعمال السنة' : 'Coursework rules flowchart',
-        exact: true,
-      }).click();
-      const nodes = dialog.locator('svg g[data-coursework-rule]');
+      const ruleName = ar ? 'مخطط قواعد احتساب أعمال السنة' : 'Coursework rules flowchart';
+      const ruleTrigger = dialog.getByRole('button', { name: ruleName, exact: true });
+      await ruleTrigger.click();
+      const ruleDetails = pane.getByRole('dialog', { name: ruleName, exact: true });
+      const nodes = ruleDetails.locator('svg g[data-coursework-rule]');
       await nodes.last().waitFor();
       assert.equal(await nodes.count(), 11, 'Mermaid rendered all 11 interactive rule nodes');
-      assert.equal(await dialog.locator('svg .coursework-node-shape').count(), 11, 'All rule nodes use the rounded path');
-      assert.ok(await dialog.locator('svg path[marker-end^="url(#coursework-chevron-"]').count(), 'The flow uses chevron arrows');
-      const info = dialog.locator('[id^="coursework-rule-details-"]');
+      assert.equal(await ruleDetails.locator('svg .coursework-node-shape').count(), 11, 'All rule nodes use the rounded path');
+      assert.ok(await ruleDetails.locator('svg path[marker-end^="url(#coursework-chevron-"]').count(), 'The flow uses chevron arrows');
+      const info = ruleDetails.locator('[id^="coursework-rule-details-"]');
       if (ar) {
         const ic = nodes.filter({hasText:'BR-10'});
         await ic.evaluate((node) => node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
@@ -679,11 +823,12 @@ async function assertCourseworkRulesDiagram(browser) {
         await retry.focus();
         await info.getByText(/boosts and upgrades do not stack/).waitFor();
         await retry.press('Enter');
-        await dialog.getByRole('button', {name:'Coursework rules flowchart'}).focus();
+        await ruleTrigger.focus();
         await info.getByText(/boosts and upgrades do not stack/).waitFor();
       }
       await pane.screenshot({ path: path.join(output, `coursework-rules-${locale}.png`) });
-      await dialog.getByRole('button', {name:ar?'مخطط قواعد احتساب أعمال السنة':'Coursework rules flowchart',exact:true}).click();
+      await ruleTrigger.click();
+      await ruleDetails.waitFor({ state: 'hidden' });
       assert.equal(await dialog.getByRole('checkbox').count(), 0, 'The workbook has no activation checkboxes');
       const response = pane.waitForResponse((reply) => reply.url().endsWith('/coursework/preview'));
       await dialog.getByRole('button', {name:ar?'معاينة الحساب':'Preview calculation',exact:true}).click();

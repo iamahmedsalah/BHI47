@@ -216,7 +216,8 @@ export function ControlAttemptDialog({
           <HelpNote
             title={t("rulesTitle")}
             icon={<ShieldCheck aria-hidden="true" />}
-            triggerClassName="w-full border-sky-500/25 bg-sky-500/10"
+            tone="sky"
+            triggerClassName="md:w-full"
           >
             <ul className="list-disc space-y-1 ps-4">
               <li>{t("rules")}</li>
@@ -227,7 +228,8 @@ export function ControlAttemptDialog({
           <HelpNote
             title={t("icTitle")}
             icon={<History aria-hidden="true" />}
-            triggerClassName="w-full border-violet-500/25 bg-violet-500/10"
+            tone="violet"
+            triggerClassName="md:w-full"
           >
             <ol className="space-y-2">
               {[

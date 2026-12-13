@@ -1763,15 +1763,15 @@ function SubmissionsModal({
               { label: isAr ? 'إجمالي من بدأوا' : 'Total started', count: liveAttempts.started, icon: Users,
                 tone: 'border-border bg-secondary/40 text-foreground' },
               { label: isAr ? 'قيد الحل' : 'In progress', count: liveAttempts.inProgress, icon: PencilLine,
-                tone: 'border-sky-500/25 bg-sky-500/10 text-sky-300 [html[data-theme=light]_&]:text-sky-800' },
+                tone: 'border-sky-500/25 bg-sky-500/10 text-sky-300' },
               { label: isAr ? 'جارٍ تأكيد التسليم' : 'Finalizing', count: liveAttempts.finalizing, icon: Hourglass,
-                tone: 'border-amber-500/25 bg-amber-500/10 text-amber-300 [html[data-theme=light]_&]:text-amber-800' },
+                tone: 'border-amber-500/25 bg-amber-500/10 text-amber-300' },
               { label: isAr ? 'سلّموا' : 'Submitted', count: liveAttempts.submitted, icon: CheckCircle2,
-                tone: 'border-[#10b981]/25 bg-[#10b981]/10 text-[#86efac] [html[data-theme=light]_&]:text-[#166534]' },
+                tone: 'border-[#10b981]/25 bg-[#10b981]/10 text-[#86efac]' },
               { label: isAr ? 'انتهى الوقت' : 'Timed out', count: liveAttempts.timedOut, icon: ClockAlert,
-                tone: 'border-orange-500/25 bg-orange-500/10 text-orange-300 [html[data-theme=light]_&]:text-orange-800' },
+                tone: 'border-orange-500/25 bg-orange-500/10 text-orange-300' },
               { label: isAr ? 'انتهت بالخروج' : 'Ended by exit', count: liveAttempts.terminated, icon: LogOut,
-                tone: 'border-rose-500/25 bg-rose-500/10 text-rose-300 [html[data-theme=light]_&]:text-rose-800' },
+                tone: 'border-rose-500/25 bg-rose-500/10 text-rose-300' },
             ].map(({ label, count, icon: Icon, tone }) => (
               <div className={`flex min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2.5 ${tone}`} key={label}>
                 <dt className="flex items-start gap-1.5 text-xs font-medium leading-snug"><Icon className="size-4 shrink-0" aria-hidden="true" />{label}</dt>

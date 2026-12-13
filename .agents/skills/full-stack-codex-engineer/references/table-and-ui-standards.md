@@ -88,6 +88,12 @@ Strictly reserve `rounded-squircle` for small-to-medium interactive components a
   - For cards, table containers, and intermediate content blocks: Use `rounded-xl`.
 - **When to use `rounded-full`:** Strictly reserve `rounded-full` for circular user avatars (`<Avatar>`), circular icon indicators, or small circular status dots. Do not use `rounded-full` for text pills or buttons where `rounded-squircle` provides superior typographic rhythm and proportions.
 
+### C. Shared Buttons and Help Notes
+
+- Add ordinary actions through `@/components/ui/button`. Use the primary variant for the main action, `outline` for standard secondary actions, and the established semantic variants for destructive actions, icon controls and links. The shared `outline` variant provides the theme border, card surface and hover surface. Use `close` for compact red popover dismissal icons. Use layout classes at call sites and update the shared variant when changing its visual style across the project.
+- Use `HelpNote` for guidance shown in a popover anchored to its trigger. It uses the shared `help-note` button variant. Opening it leaves the surrounding layout in place. Choose the optional `tone` prop to highlight a type of guidance and use `triggerClassName` for layout. The hover, pressed and expanded states use a subtle tint of the same color. Keep the text visible and the keyboard focus indicator clear in both themes.
+- Give help triggers at least 44px of height. Stack full-width triggers in narrow containers and use a grid when the container has room. Check wrapping and tap-to-open on mobile, dismissal by Escape or outside click, and both RTL and LTR layouts.
+
 ---
 
 ## 5. Global Modal Shell & Surface Hierarchy Standards

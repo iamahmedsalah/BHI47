@@ -257,6 +257,14 @@ const server = http.createServer(async (req, res) => {
         data = { results: [{ studentCode: levelOneStudent.studentCode, status: 'registered' }] };
       }
     }
+    else if (endpoint === '/admin/students-must-change-password-summary') {
+      data = {
+        totalStudents: 8038,
+        mustChangeCount: requiredCodes.length,
+        allEnabled: false,
+        anyEnabled: requiredCodes.length > 0,
+      };
+    }
     else if (endpoint === '/admin/students-must-change-password-codes') data = {items:requiredCodes,total:requiredCodes.length,totalPages:1};
     else if (endpoint === '/admin/students-password-requirement' && req.method === 'POST') {
       let body = '';for await (const chunk of req) body += chunk;
@@ -276,6 +284,42 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+ styles +'<div id="root"></div><script src="/app.js"></script>');
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+
+const setTheme = (page, theme) => page.evaluate((value) => {
+  document.documentElement.dataset.theme = value;
+}, theme);
+
+const readButtonColors = (button) => button.evaluate(async (node) => {
+  await Promise.all(node.getAnimations().map((animation) => animation.finished));
+  const style = getComputedStyle(node);
+  const sample = node.ownerDocument.createElement('span');
+  node.append(sample);
+  const readColor = (token) => {
+    sample.style.color = 'var(' + token + ')';
+    return getComputedStyle(sample).color;
+  };
+  const colors = {
+    background: style.backgroundColor,
+    border: style.borderTopColor,
+    text: style.color,
+    themeBorder: readColor('--border'),
+    hoverBackground: readColor('--card-hover'),
+    primary: readColor('--primary'),
+  };
+  sample.remove();
+  return colors;
+});
+
+const assertOutlineHover = async (button, context) => {
+  const resting = await readButtonColors(button);
+  assert.equal(resting.border, resting.themeBorder, `${context} border`);
+  assert.notEqual(resting.background, resting.hoverBackground, `${context} resting background`);
+  await button.hover();
+  const hovered = await readButtonColors(button);
+  assert.equal(hovered.background, hovered.hoverBackground, `${context} hover background`);
+  assert.equal(hovered.text, resting.text, `${context} hover text color`);
+};
+
 let browser;
 try {
   browser = await chromium.launch({headless:true});
@@ -401,11 +445,10 @@ try {
 
     await page.setViewportSize({ width: 390, height: 844 });
     for (const theme of ['light', 'dark']) {
-      await page.evaluate((value) => {
-        document.documentElement.classList.remove('light', 'dark');
-        document.documentElement.classList.add(value);
-      }, theme);
+      await setTheme(page, theme);
       assert.ok(await fits(), `The ${locale} student cards fit in ${theme} mode`);
+      const colors = await readButtonColors(pageTools);
+      assert.equal(colors.border, colors.themeBorder, `${locale} ${theme} page tools border`);
     }
     await page.screenshot({ path: path.join(output, `students-${locale}-mobile.png`), fullPage: true });
     const tuitionTab = page.getByRole('tab', { name: isAr ? 'المصروفات' : 'Tuition', exact: true });
@@ -439,6 +482,47 @@ try {
     assert.equal(await row.getByRole('checkbox').count(), 0);
     tuitionStudent.blockReason = 'Fixture arrears';
     await page.close();
+
+    const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await desktop.goto(`${url}?role=admin`);
+    const desktopActions = desktop.locator('[data-admin-action-group]');
+    const desktopAdd = desktopActions.getByRole('button', { name: messages.students.addStudent, exact: true });
+    await desktopAdd.waitFor();
+    const desktopButtons = await desktopActions.getByRole('button').all();
+    assert.equal(desktopButtons.length, 6, `All ${locale} desktop actions are visible`);
+    const secondaryButtons = desktopButtons.slice(1);
+    const addBox = await desktopAdd.boundingBox();
+    const uploadBox = await secondaryButtons[0].boundingBox();
+    assert.equal(addBox.x > uploadBox.x, isAr, `The ${locale} primary action is at the start of the toolbar`);
+
+    for (const theme of ['light', 'dark']) {
+      await desktop.mouse.move(0, 0);
+      await setTheme(desktop, theme);
+      const primary = await readButtonColors(desktopAdd);
+      assert.equal(primary.background, primary.primary, `${locale} ${theme} primary background`);
+
+      for (const button of secondaryButtons) {
+        await assertOutlineHover(button, `${locale} ${theme} ${await button.getAttribute('title')}`);
+      }
+
+      await desktopAdd.focus();
+      await desktop.keyboard.press('Tab');
+      assert.ok(await secondaryButtons[0].evaluate((node) => node.matches(':focus-visible') && getComputedStyle(node).boxShadow !== 'none'));
+
+      await desktopAdd.click();
+      const addDialog = desktop.getByRole('dialog');
+      const cancel = addDialog.getByRole('button', { name: isAr ? 'إلغاء' : 'Cancel', exact: true });
+      await assertOutlineHover(cancel, `${locale} ${theme} add student dialog cancel`);
+      await desktop.keyboard.press('Escape');
+      await addDialog.waitFor({ state: 'hidden' });
+
+      await desktop.getByRole('tab', { name: isAr ? 'المصروفات' : 'Tuition', exact: true }).click();
+      for (const name of isAr ? ['تصدير الكشف (.xlsx)', 'تحميل شيت النموذج (.xlsx)'] : ['Export List (.xlsx)', 'Download Template']) {
+        await assertOutlineHover(desktopActions.getByRole('button', { name, exact: true }), `${locale} ${theme} ${name}`);
+      }
+      await desktop.getByRole('tab', { name: isAr ? 'الطلبة' : 'Students', exact: true }).click();
+    }
+    await desktop.close();
   }
   for (const locale of ['en','ar']) {
     requiredCodes = ['20260001', '20260002'];studentUpdates.length = 0;

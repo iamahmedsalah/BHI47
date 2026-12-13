@@ -643,7 +643,7 @@ function StudentFormDialogState({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
-              className="rounded-squircle border-white/15 text-xs px-4"
+              className="text-xs px-4"
             >
               {isAr ? 'إلغاء' : 'Cancel'}
             </Button>

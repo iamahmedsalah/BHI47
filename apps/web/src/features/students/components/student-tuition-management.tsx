@@ -515,7 +515,7 @@ export function StudentTuitionManagement({
             id: 'export',
             label: isAr ? 'تصدير الكشف (.xlsx)' : 'Export List (.xlsx)',
             icon: isExporting ? <Loader2 className="animate-spin" /> : <Download className="text-primary" />,
-            className: 'border-border bg-card/60 text-xs font-semibold hover:bg-secondary/70',
+            className: 'text-xs font-semibold',
             disabled: isExporting,
             onSelect: handleExportTuition,
           },
@@ -523,7 +523,7 @@ export function StudentTuitionManagement({
             id: 'template',
             label: isAr ? 'تحميل شيت النموذج (.xlsx)' : 'Download Template',
             icon: isDownloadingTemplate ? <Loader2 className="animate-spin" /> : <Download className="text-teal-500" />,
-            className: 'border-border bg-card/60 text-xs font-semibold hover:bg-secondary/70',
+            className: 'text-xs font-semibold',
             disabled: isDownloadingTemplate,
             onSelect: handleDownloadTemplate,
           },
@@ -620,11 +620,10 @@ export function StudentTuitionManagement({
             setFilterRecentChanges((prev) => !prev);
             setPage(1);
           }}
-          className={`h-10 px-3 rounded-squircle text-xs font-semibold gap-1.5 cursor-pointer shrink-0 transition-colors ${
-            filterRecentChanges
-              ? 'bg-amber-600 hover:bg-amber-700 text-white border-amber-600 shadow-sm'
-              : 'border-border bg-secondary/50 text-muted-foreground hover:text-foreground'
-          }`}
+          className={cn(
+            'h-10 px-3 text-xs font-semibold gap-1.5 shrink-0',
+            filterRecentChanges && 'bg-amber-600 hover:bg-amber-700 text-white border-amber-600 shadow-sm',
+          )}
           title={isAr ? 'تصفية الطلاب الذين طرأت عليهم تعديلات خلال آخر 4 ساعات' : 'Filter students modified in last 4 hours'}
         >
           <Clock className="h-3.5 w-3.5" />
@@ -652,7 +651,7 @@ export function StudentTuitionManagement({
             void refetchStats();
           }}
           disabled={isFetching}
-          className="h-10 w-10 p-0 rounded-squircle text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0 border-border bg-secondary/50"
+          className="h-10 w-10 p-0 shrink-0"
           title={isAr ? 'تحديث البيانات' : 'Refresh'}
         >
           <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />

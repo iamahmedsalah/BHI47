@@ -140,7 +140,7 @@ export function RecalculateLevelsModal({
             variant="outline"
             disabled={previewQuery.isFetching}
             onClick={() => void previewQuery.refetch()}
-            className="gap-1.5 rounded-squircle text-xs h-8 border-white/10 bg-secondary/30 hover:bg-secondary/60 cursor-pointer"
+            className="gap-1.5 text-xs h-8"
           >
             <RefreshCw
               className={cn(

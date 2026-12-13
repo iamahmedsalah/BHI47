@@ -111,7 +111,7 @@ export function ErrorState({
         </div>
       ) : null}
       {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry} className="mt-2 cursor-pointer border-border hover:bg-surface/50">
+        <Button variant="outline" size="sm" onClick={onRetry} className="mt-2">
           Retry
         </Button>
       ) : null}

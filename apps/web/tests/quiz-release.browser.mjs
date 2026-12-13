@@ -1152,6 +1152,24 @@ try {
     await chart.screenshot({ path: path.join(output, `section-analytics-${locale}.png`) });
     const attemptCards = page.locator(`dl[aria-label="${text('Quiz attempt statuses', 'حالات محاولات الكويز')}"]`);
     assert.deepEqual(await attemptCards.locator('dd').allTextContents(), locale === 'ar' ? ['٨', '٢', '١', '٣', '١', '١'] : ['8', '2', '1', '3', '1', '1']);
+    const { dark, light } = await attemptCards.evaluate((cards) => {
+      const root = document.documentElement;
+      const originalTheme = root.getAttribute('data-theme');
+      const hadDarkClass = root.classList.contains('dark');
+      root.classList.remove('dark');
+      const colors = (theme) => {
+        root.dataset.theme = theme;
+        return Array.from(cards.querySelectorAll('dt, dd, svg'), (node) => getComputedStyle(node).color);
+      };
+      try {
+        return { dark: colors('dark'), light: colors('light') };
+      } finally {
+        if (originalTheme === null) root.removeAttribute('data-theme');
+        else root.setAttribute('data-theme', originalTheme);
+        root.classList.toggle('dark', hadDarkClass);
+      }
+    });
+    assert.deepEqual(light, dark, 'status labels, counts and icons use the same colors on both dark surfaces');
     if (locale === 'en') {
       const beforeReport = reportReads;
       const beforeAnalysis = analysisReads;

@@ -125,6 +125,7 @@ import {
   approveControlPartialEntry,
 } from "../api";
 import { ControlHelpNotes } from "./control-help-notes";
+import { ControlReviewNote } from "./control-review-note";
 import { HelpNote } from "@/components/ui/help-note";
 import { normalizeSearchText } from "@/lib/search-text";
 import { ControlDownloadDialogs } from "./control-download-dialogs";
@@ -2693,11 +2694,6 @@ export function ControlWorkbookGrid({
           </Button>
         </div>
       )}
-      {sheet.reviewReason && (
-        <p className="rounded-xl border p-3 text-sm">
-          {t("reviewNote")}: {sheet.reviewReason}
-        </p>
-      )}
       {isPartialOpen && partialCycle && (
         <div className="rounded-2xl border border-amber-500/35 bg-amber-500/[0.07] p-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between text-xs">
           <div className="space-y-1 min-w-0">
@@ -2745,210 +2741,209 @@ export function ControlWorkbookGrid({
       {key === "final" && (
         <HelpNote
           title={rtl ? "ملاحظات النتيجة الرسمية" : "Official result guidance"}
-          triggerClassName="text-amber-500"
+          tone="amber"
         >
           {t("finalDraftNote")}
         </HelpNote>
       )}
 
       {/* Grid Search, Organized Filters & Sort Bar */}
-      <div
-        data-testid="control-workbook-toolbar"
-        inert={sheet.locked}
-        className="flex flex-wrap items-center gap-2"
-      >
-        <div className="relative w-full sm:w-60">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 start-3 size-3.5 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            aria-label={t("search")}
-            placeholder={t("search")}
-            value={searchText}
-            onChange={(e) => {
-              setSearchText(e.target.value);
-              setSelected([]);
-            }}
-            className="h-9 w-full rounded-squircle ps-8 text-xs"
-          />
-        </div>
-        <div className="w-full sm:w-56">
-          <Select value={!showExamStates && (filter === "absent" || filter === "banned") ? "all" : filter} onValueChange={setFilter}>
-            <SelectTrigger
-              className={cn(
-                "h-9 w-full rounded-squircle text-xs",
-                filter !== "all" &&
-                  "border-primary/45 bg-primary/10 text-primary font-medium",
-              )}
-              aria-label={t("filter")}
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent dir={rtl ? "rtl" : "ltr"}>
-              <SelectItem value="all" group={t("filters.groupGeneral")}>
-                {t("filters.all")}
-              </SelectItem>
-              {isPartialOpen && (
-                <SelectItem value="partial" group={t("filters.groupGeneral")}>
-                  {t("filters.partial")}
+      <div data-testid="control-workbook-toolbar" className="flex flex-wrap items-center gap-2">
+        <div inert={sheet.locked} className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-[1_1_41rem]">
+          <div className="relative w-full sm:max-w-60 sm:flex-[1_1_11rem]">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 start-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              aria-label={t("search")}
+              placeholder={t("search")}
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                setSelected([]);
+              }}
+              className="h-9 w-full rounded-squircle ps-8 text-xs"
+            />
+          </div>
+          <div className="w-full sm:w-36">
+            <Select value={!showExamStates && (filter === "absent" || filter === "banned") ? "all" : filter} onValueChange={setFilter}>
+              <SelectTrigger
+                className={cn(
+                  "h-9 w-full rounded-squircle text-xs",
+                  filter !== "all" &&
+                    "border-primary/45 bg-primary/10 text-primary font-medium",
+                )}
+                aria-label={t("filter")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent dir={rtl ? "rtl" : "ltr"}>
+                <SelectItem value="all" group={t("filters.groupGeneral")}>
+                  {t("filters.all")}
                 </SelectItem>
-              )}
-              <SelectItem
-                value="aroundMid"
-                group={t("filters.groupByScore", {
-                  max: scoreMetrics.maxMark,
-                  mid: scoreMetrics.midpoint,
-                })}
-              >
-                {t("filters.aroundMid", {
-                  min: scoreMetrics.midMin,
-                  max: scoreMetrics.midMax,
-                })}
-              </SelectItem>
-              <SelectItem
-                value="aboveMid"
-                group={t("filters.groupByScore", {
-                  max: scoreMetrics.maxMark,
-                  mid: scoreMetrics.midpoint,
-                })}
-              >
-                {t("filters.aboveMid", { mid: scoreMetrics.midpoint })}
-              </SelectItem>
-              <SelectItem
-                value="belowMid"
-                group={t("filters.groupByScore", {
-                  max: scoreMetrics.maxMark,
-                  mid: scoreMetrics.midpoint,
-                })}
-              >
-                {t("filters.belowMid", { mid: scoreMetrics.midpoint })}
-              </SelectItem>
-              {key !== "coursework" && (
+                {isPartialOpen && (
+                  <SelectItem value="partial" group={t("filters.groupGeneral")}>
+                    {t("filters.partial")}
+                  </SelectItem>
+                )}
                 <SelectItem
-                  value="passed"
+                  value="aroundMid"
                   group={t("filters.groupByScore", {
                     max: scoreMetrics.maxMark,
                     mid: scoreMetrics.midpoint,
                   })}
                 >
-                  {t("filters.passed", { threshold: activePassThreshold })}
+                  {t("filters.aroundMid", {
+                    min: scoreMetrics.midMin,
+                    max: scoreMetrics.midMax,
+                  })}
                 </SelectItem>
-              )}
-              {key !== "coursework" && (
                 <SelectItem
-                  value="failed"
+                  value="aboveMid"
                   group={t("filters.groupByScore", {
                     max: scoreMetrics.maxMark,
                     mid: scoreMetrics.midpoint,
                   })}
                 >
-                  {t("filters.failed", { threshold: activePassThreshold })}
+                  {t("filters.aboveMid", { mid: scoreMetrics.midpoint })}
                 </SelectItem>
-              )}
-              <SelectItem
-                value="fullMark"
-                group={t("filters.groupByScore", {
-                  max: scoreMetrics.maxMark,
-                  mid: scoreMetrics.midpoint,
-                })}
-              >
-                {t("filters.fullMark", { max: scoreMetrics.maxMark })}
-              </SelectItem>
-              <SelectItem
-                value="zero"
-                group={t("filters.groupByScore", {
-                  max: scoreMetrics.maxMark,
-                  mid: scoreMetrics.midpoint,
-                })}
-              >
-                {t("filters.zero")}
-              </SelectItem>
-              {showExamStates && (
-                <>
-                  <SelectItem value="absent" group={t("filters.groupStatus")}>
-                    {t("filters.absent")}
+                <SelectItem
+                  value="belowMid"
+                  group={t("filters.groupByScore", {
+                    max: scoreMetrics.maxMark,
+                    mid: scoreMetrics.midpoint,
+                  })}
+                >
+                  {t("filters.belowMid", { mid: scoreMetrics.midpoint })}
+                </SelectItem>
+                {key !== "coursework" && (
+                  <SelectItem
+                    value="passed"
+                    group={t("filters.groupByScore", {
+                      max: scoreMetrics.maxMark,
+                      mid: scoreMetrics.midpoint,
+                    })}
+                  >
+                    {t("filters.passed", { threshold: activePassThreshold })}
                   </SelectItem>
-                  <SelectItem value="banned" group={t("filters.groupStatus")}>
-                    {t("filters.banned")}
+                )}
+                {key !== "coursework" && (
+                  <SelectItem
+                    value="failed"
+                    group={t("filters.groupByScore", {
+                      max: scoreMetrics.maxMark,
+                      mid: scoreMetrics.midpoint,
+                    })}
+                  >
+                    {t("filters.failed", { threshold: activePassThreshold })}
                   </SelectItem>
-                </>
-              )}
-              <SelectItem value="invalid" group={t("filters.groupStatus")}>
-                {t("filters.invalid")}
-              </SelectItem>
-              <SelectItem value="dirty" group={t("filters.groupStatus")}>
-                {t("filters.dirty")}
-              </SelectItem>
-              <SelectItem value="errors" group={t("filters.groupStatus")}>
-                {t("filters.errors")}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="w-36">
-          <Select
-            value={sort}
-            onValueChange={(value) => setSort(value as typeof sort)}
-          >
-            <SelectTrigger
-              className="h-9 w-full rounded-squircle text-xs"
-              aria-label={t("sort")}
+                )}
+                <SelectItem
+                  value="fullMark"
+                  group={t("filters.groupByScore", {
+                    max: scoreMetrics.maxMark,
+                    mid: scoreMetrics.midpoint,
+                  })}
+                >
+                  {t("filters.fullMark", { max: scoreMetrics.maxMark })}
+                </SelectItem>
+                <SelectItem
+                  value="zero"
+                  group={t("filters.groupByScore", {
+                    max: scoreMetrics.maxMark,
+                    mid: scoreMetrics.midpoint,
+                  })}
+                >
+                  {t("filters.zero")}
+                </SelectItem>
+                {showExamStates && (
+                  <>
+                    <SelectItem value="absent" group={t("filters.groupStatus")}>
+                      {t("filters.absent")}
+                    </SelectItem>
+                    <SelectItem value="banned" group={t("filters.groupStatus")}>
+                      {t("filters.banned")}
+                    </SelectItem>
+                  </>
+                )}
+                <SelectItem value="invalid" group={t("filters.groupStatus")}>
+                  {t("filters.invalid")}
+                </SelectItem>
+                <SelectItem value="dirty" group={t("filters.groupStatus")}>
+                  {t("filters.dirty")}
+                </SelectItem>
+                <SelectItem value="errors" group={t("filters.groupStatus")}>
+                  {t("filters.errors")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="w-28">
+            <Select
+              value={sort}
+              onValueChange={(value) => setSort(value as typeof sort)}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent dir={rtl ? "rtl" : "ltr"}>
-              <SelectItem value="code">{t("code")}</SelectItem>
-              <SelectItem value="name">{t("name")}</SelectItem>
-              <SelectItem value="mark">{t("mark")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-9 rounded-squircle text-xs font-medium gap-1.5"
-          onClick={() => setDescending(!descending)}
-        >
-          {descending ? (
-            <ArrowDownWideNarrow aria-hidden="true" className="size-3.5" />
-          ) : (
-            <ArrowUpNarrowWide aria-hidden="true" className="size-3.5" />
-          )}
-          {t(descending ? "descending" : "ascending")}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className={cn(
-            "h-9 rounded-squircle text-xs font-medium",
-            onlyMissing &&
-              "border-primary/45 bg-primary/10 text-primary hover:bg-primary/15",
-          )}
-          onClick={() => setOnlyMissing(!onlyMissing)}
-        >
-          {onlyMissing ? t("all") : t("missing")}
-        </Button>
-        {(filter !== "all" || onlyMissing || searchText.trim() !== "") && (
+              <SelectTrigger
+                className="h-9 w-full rounded-squircle text-xs"
+                aria-label={t("sort")}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent dir={rtl ? "rtl" : "ltr"}>
+                <SelectItem value="code">{t("code")}</SelectItem>
+                <SelectItem value="name">{t("name")}</SelectItem>
+                <SelectItem value="mark">{t("mark")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className="h-9 rounded-squircle text-xs text-muted-foreground hover:text-foreground gap-1"
-            onClick={() => {
-              setSearchText("");
-              onSearchChange("");
-              setFilter("all");
-              setOnlyMissing(false);
-              setSelected([]);
-            }}
+            className="h-9 rounded-squircle text-xs font-medium gap-1.5"
+            onClick={() => setDescending(!descending)}
           >
-            <X aria-hidden="true" className="size-3.5" />
-            {t("resetFilters")}
+            {descending ? (
+              <ArrowDownWideNarrow aria-hidden="true" className="size-3.5" />
+            ) : (
+              <ArrowUpNarrowWide aria-hidden="true" className="size-3.5" />
+            )}
+            {t(descending ? "descending" : "ascending")}
           </Button>
-        )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className={cn(
+              "h-9 rounded-squircle text-xs font-medium",
+              onlyMissing &&
+                "border-primary/45 bg-primary/10 text-primary hover:bg-primary/15",
+            )}
+            onClick={() => setOnlyMissing(!onlyMissing)}
+          >
+            {onlyMissing ? t("all") : t("missing")}
+          </Button>
+          {(filter !== "all" || onlyMissing || searchText.trim() !== "") && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 rounded-squircle text-xs text-muted-foreground hover:text-foreground gap-1"
+              onClick={() => {
+                setSearchText("");
+                onSearchChange("");
+                setFilter("all");
+                setOnlyMissing(false);
+                setSelected([]);
+              }}
+            >
+              <X aria-hidden="true" className="size-3.5" />
+              {t("resetFilters")}
+            </Button>
+          )}
+        </div>
+        <ControlReviewNote key={sheet.reviewReason ?? ""} reason={sheet.reviewReason} />
       </div>
 
       {/* Live Pass Rate / Average Strip */}

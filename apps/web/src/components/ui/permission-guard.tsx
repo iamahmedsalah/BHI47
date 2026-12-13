@@ -114,7 +114,7 @@ export function PermissionGuard({
             <Button
               variant="outline"
               onClick={() => router.back()}
-              className="flex-1 h-11 gap-2 font-semibold border-white/10 hover:bg-secondary/30 rounded-xl transition-all"
+              className="flex-1 h-11 font-semibold"
             >
               {locale === 'ar' ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
               <span>{locale === 'ar' ? 'العودة للخلف' : 'Go Back'}</span>

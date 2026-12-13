@@ -2222,6 +2222,7 @@
     "reason": "Reason (required for review decisions)",
     "stateReasonOptional": "Reason (optional for exam statuses and excuses)",
     "reviewNote": "Review note",
+    "noReviewNotes": "No notes",
     "selected": "{count} selected",
     "undo": "Undo last save",
     "selectAll": "Select visible students",

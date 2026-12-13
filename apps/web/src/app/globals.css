@@ -454,9 +454,9 @@
     background: transparent;
   }
 
-  .dark button:not([data-admin-tab-strip] > *):hover,
-  .dark a:not([data-admin-tab-strip] > *):hover,
-  .dark [role="button"]:not([data-admin-tab-strip] > *):hover,
+  .dark button:not([data-admin-tab-strip] > *, .help-note-button):hover,
+  .dark a:not([data-admin-tab-strip] > *, .help-note-button):hover,
+  .dark [role="button"]:not([data-admin-tab-strip] > *, .help-note-button):hover,
   .dark .hover\:bg-secondary\/10:hover,
   .dark .hover\:bg-primary\/10:hover {
     background-color: rgb(49 166 199 / 12%) !important;
@@ -831,13 +831,13 @@
 
 @media (width < 48rem) {
   body {
-    :where([data-ui-button], [data-ui-input], [aria-haspopup="listbox"]):not(:where(td *, [data-dense-grid] *)) {
+    :where([data-ui-button]:not([data-ui-button="close"]), [data-ui-input], [aria-haspopup="listbox"]):not(:where(td *, [data-dense-grid] *)) {
       min-inline-size: 0;
       min-block-size: 2.75rem;
       max-inline-size: 100%;
     }
 
-    :where([data-ui-button]):not(:where(td *, [data-dense-grid] *)) {
+    :where([data-ui-button]:not([data-ui-button="close"])):not(:where(td *, [data-dense-grid] *)) {
       white-space: normal;
       block-size: auto;
       text-align: center;
@@ -1016,6 +1016,30 @@
 /* -------------------------------------------------------------------------- */
 /* Utilities */
 /* -------------------------------------------------------------------------- */
+
+@utility help-note-button {
+  --help-note-color: var(--help-note-accent, var(--muted-foreground));
+  --help-note-fill: 7%;
+  border: 1px solid color-mix(in srgb, var(--help-note-color) 26%, var(--border));
+  background-color: color-mix(in srgb, var(--help-note-color) var(--help-note-fill), var(--background));
+  color: color-mix(in srgb, var(--help-note-color) 28%, var(--card-foreground));
+
+  &[data-state="open"] {
+    --help-note-fill: 13%;
+  }
+
+  &:not(:disabled, [aria-disabled="true"]) {
+    @media (hover: hover) {
+      &:hover {
+        --help-note-fill: 16%;
+      }
+    }
+
+    &:active {
+      --help-note-fill: 20%;
+    }
+  }
+}
 
 @utility rtl {
   direction: rtl;

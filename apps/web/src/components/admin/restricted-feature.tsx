@@ -163,7 +163,7 @@ export function RestrictedFeature({
               variant="outline"
               onClick={handleRefreshPermissions}
               disabled={isRefreshing}
-              className="flex items-center justify-center gap-2 h-11 text-sm font-semibold border-border hover:bg-secondary"
+              className="h-11 font-semibold"
             >
               <RotateCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin text-primary' : ''}`} />
               <span>{isArabic ? 'إعادة فحص الصلاحيات' : 'Refresh Permissions'}</span>

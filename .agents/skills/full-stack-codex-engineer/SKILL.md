@@ -27,7 +27,7 @@ Load these references only when relevant:
 
 - `references/tech-stack.md`: exact declared backend/frontend package stack, scripts, and version-sensitive guidance.
 - `references/startup-scale-architecture.md`: startup-scale production architecture, rate-limiting matrix, security boundaries, and scaling topology.
-- `references/table-and-ui-standards.md`: unified table design, selection, bulk actions, 3-dots dropdown menu, and Radix headless primitives.
+- `references/table-and-ui-standards.md`: shared button variants, HelpNote tones and touch layouts, table actions, and Radix primitives. Read it when adding or changing interactive UI.
 - `references/bilingual-rtl-architecture.md`: Arabic RTL layout mechanics, modal footers, portaled menus, LTR field isolation, `<bdi>`, localized dates/badges.
 - `references/slug-url-architecture.md`: human-readable slug URLs, collision safety, immutability, and database ID preservation.
 - `references/validation-architecture.md`: Egyptian phone/national ID rules, Africa/Cairo timezone date safety, and standardized error envelopes.
