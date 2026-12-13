@@ -125,6 +125,7 @@ interface DataTableShellProps<T> {
   retryLabel?: string;
   className?: string;
   enableSelection?: boolean;
+  isRowSelectable?: (item: T) => boolean;
   selectedKeys?: string[];
   onSelectedKeysChange?: (keys: string[]) => void;
   mobileCourseList?: boolean;
@@ -159,6 +160,7 @@ export function DataTableShell<T>({
   retryLabel,
   className,
   enableSelection = false,
+  isRowSelectable,
   selectedKeys = [],
   onSelectedKeysChange,
   mobileCourseList = false,
@@ -171,7 +173,7 @@ export function DataTableShell<T>({
 }: DataTableShellProps<T>) {
   const t = useTranslations('common.table');
   const [expandedRows, setExpandedRows] = React.useState<Set<string>>(() => new Set());
-  const allKeys = data.map(keyExtractor);
+  const allKeys = (isRowSelectable ? data.filter(isRowSelectable) : data).map(keyExtractor);
   const selectedSet = new Set(selectedKeys);
   const isAllSelected = allKeys.length > 0 && allKeys.every((key) => selectedSet.has(key));
   const isSomeSelected = !isAllSelected && allKeys.some((key) => selectedSet.has(key));
@@ -250,6 +252,7 @@ export function DataTableShell<T>({
                   <TableHead className="w-12 px-4 py-3 text-center" data-column="selection" role="columnheader">
                     <Checkbox
                       aria-label={selectAllLabel}
+                      disabled={allKeys.length === 0}
                       checked={isAllSelected ? true : isSomeSelected ? "indeterminate" : false}
                       onCheckedChange={toggleAll}
                       className="mx-auto"
@@ -334,12 +337,14 @@ export function DataTableShell<T>({
                         data-record-cell={mobileCards ? 'selection' : undefined}
                         role="cell"
                       >
-                        <Checkbox
-                          aria-label={selectionLabels?.row(item) ?? t('selectRow', { row: index + 1 })}
-                          checked={isSelected}
-                          onCheckedChange={() => toggleOne(key)}
-                          className="mx-auto"
-                        />
+                        {(!isRowSelectable || isRowSelectable(item)) && (
+                          <Checkbox
+                            aria-label={selectionLabels?.row(item) ?? t('selectRow', { row: index + 1 })}
+                            checked={isSelected}
+                            onCheckedChange={() => toggleOne(key)}
+                            className="mx-auto"
+                          />
+                        )}
                       </td>
                     )}
                     {columns.map((column) => {

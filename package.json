@@ -29,7 +29,7 @@
     "clean": "turbo run clean && rimraf .turbo",
     "test:control:e2e": "node apps/api/test/control/run.cjs",
     "test:control:audit": "node --test apps/api/test/control-data-audit.test.cjs",
-    "test:control:browser": "node apps/web/tests/control-workbook.browser.mjs",
+    "test:control:browser": "node apps/web/tests/control-workbook.browser.mjs && node apps/web/tests/control-petitions.browser.mjs",
     "test:control:import:browser": "node apps/web/tests/control-import.browser.mjs",
     "test:control:validation": "node --test apps/web/tests/control-error-messages.test.mjs apps/web/tests/historical-grades-preview.test.mjs",
     "test:control:attempts:browser": "node apps/web/tests/control-attempts.browser.mjs",

@@ -729,9 +729,22 @@ async function assertLiveWorkbook(browser) {
     assert.equal(rows[2].components.midterm.score, 13);
 
     await other.goto(`${base}/en/admin/control/${ids.final}`);
+    await other.bringToFront();
+    const expectedFinalRevision = states.final.revision + 1;
+    const savedFinal = other.waitForResponse((response) =>
+      response.url().endsWith(`${ids.final}/entries`) && response.request().method() === 'PATCH',
+    );
     await editorMark(other, '260003', 'Final').fill('35');
-    await other.getByRole('status').getByText(/All changes saved/).waitFor();
+    const finalSave = await savedFinal;
+    assert.equal(finalSave.ok(), true);
+    assert.equal((await finalSave.json()).summary.ok, 1);
+    const observedFinalRevision = editor.waitForResponse(async (response) => {
+      if (!isSheetStatus(response) || !response.ok()) return false;
+      const status = await response.json();
+      return status.components.some(({ key, revision }) => key === 'final' && revision === expectedFinalRevision);
+    }, { timeout: 20_000 });
     await editor.bringToFront();
+    await observedFinalRevision;
     await editor.waitForFunction(() => document.querySelector('[aria-label="260003 Final"]')?.value === '35', undefined, { timeout: 10_000 });
 
     await other.goto(url);
@@ -889,7 +902,7 @@ async function assertCourseworkPreviewWithDisabledComponent(browser) {
       const response = await route.fetch();
       const run = await response.json();
       run.counts = { scheme: run.total };
-      run.rows = run.rows.map(({ calculation, ...row }) => ({ ...row, result: 'scheme' }));
+      run.rows = run.rows.map((row) => ({ ...row, calculation: undefined, result: 'scheme' }));
       await route.fulfill({ response, json: run });
     });
     await pane.goto(`${base}/en/admin/control/${ids.coursework}`, {waitUntil:'domcontentloaded',timeout:60000});

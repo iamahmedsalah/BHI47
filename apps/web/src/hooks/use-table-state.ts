@@ -131,8 +131,9 @@ export function useTableState<TFilters extends Record<string, string>>({
 
   // Update related filters/page atomically while retaining other tables' state.
   const setFilters = useCallback(
-    (updates: Partial<TFilters>, search?: string) => {
+    (updates: Partial<TFilters>, search?: string, options?: { resetPage?: boolean }) => {
       const params = new URLSearchParams(searchParams?.toString() ?? "");
+      if (options?.resetPage) params.delete("page");
       if (search !== undefined) {
         if (search.trim()) params.set("search", search.trim());
         else params.delete("search");

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -47,6 +47,7 @@ function ControlSheetEditorContent() {
   const { user } = useAuth();
   const params = useParams();
   const router = useRouter();
+  const urlQuery = useSearchParams().toString();
   const queryClient = useQueryClient();
   const locale = (params?.locale as string) || "ar";
   const sheetId = (params?.sheetId as string) || "";
@@ -64,12 +65,18 @@ function ControlSheetEditorContent() {
     notifyOnChangeProps: [],
   });
 
-  const { search, setSearch } = useTableState({
+  const { search, setSearch, setFilters, filters } = useTableState({
     shallow: true,
     defaultFilters: {
       filter: "all",
+      studentCode: "",
     },
   });
+  const focusedStudentCode = filters.studentCode;
+  const changeSearch = useCallback((value: string) => {
+    if (focusedStudentCode) setFilters({ studentCode: "" }, value, { resetPage: true });
+    else setSearch(value);
+  }, [focusedStudentCode, setFilters, setSearch]);
 
   const {
     data: sheetDetails,
@@ -103,9 +110,11 @@ function ControlSheetEditorContent() {
   useEffect(() => {
     const targetSlug = sheetDetails?.sheet.slug;
     if (targetSlug && sheetId && sheetId !== targetSlug) {
-      router.replace(`/${locale}/admin/control/${targetSlug}`);
+      router.replace(
+        `/${locale}/admin/control/${targetSlug}${urlQuery ? `?${urlQuery}` : ""}`,
+      );
     }
-  }, [sheetDetails?.sheet.slug, sheetId, locale, router]);
+  }, [sheetDetails?.sheet.slug, sheetId, locale, router, urlQuery]);
 
   const lockMutation = useMutation({
     mutationFn: () => {
@@ -225,7 +234,8 @@ function ControlSheetEditorContent() {
           locale={locale}
           onPendingChange={setHasPending}
           search={search}
-          onSearchChange={setSearch}
+          exactStudentCode={focusedStudentCode}
+          onSearchChange={changeSearch}
           onOpenScheme={() => setSchemeOpen(true)}
           onOpenSheetAudit={() => {
             setAuditStudent(null);

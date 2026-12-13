@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useRef } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -27,6 +27,14 @@ import { useAuth } from "@/providers/auth-provider";
 import { useTableState } from "@/hooks/use-table-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   CustomDropdown,
   type CustomDropdownOption,
@@ -62,6 +70,9 @@ import {
 } from "@/features/control/api";
 import { ControlWorkspaceNav } from "@/features/control/components/control-workspace-nav";
 import { ControlPetitionReviewPanel } from "@/features/control/components/control-petition-review-dialog";
+import { ControlPetitionBulkDecisions } from "@/features/control/components/control-petition-bulk-decisions";
+import { ControlPetitionGradeChange } from "@/features/control/components/control-petition-grade-change";
+import { canDecidePetition } from "@/features/control/petition-decisions";
 import type {
   ControlPetition,
   ControlPetitionGroup,
@@ -119,6 +130,7 @@ function ControlPetitionsContent() {
     : null;
   const showPetition = Boolean(requestedPetition);
   const pageHeader = useRef<HTMLDivElement>(null);
+  const [sheetPetition, setSheetPetition] = useState<ControlPetition | null>(null);
   useEffect(() => {
     if (requestedPetition) pageHeader.current?.focus();
   }, [requestedPetition]);
@@ -207,6 +219,21 @@ function ControlPetitionsContent() {
     page,
     limit,
   };
+  const selectionScope = JSON.stringify([groupFilters, courseId, courseLevel, user?._id]);
+  const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({ scope: selectionScope, ids: [] });
+  if (selection.scope !== selectionScope) setSelection({ scope: selectionScope, ids: [] });
+  const selectedIds = selection.scope === selectionScope ? selection.ids : [];
+  const selectIds = (ids: string[]) => setSelection({ scope: selectionScope, ids });
+  const canBulkDecide = Boolean(courseId && caps?.canApprovePetitions && user?._id && (!groupFilters.status || groupFilters.status === "PENDING"));
+  const isDecidable = useCallback(
+    (item: ControlPetition) => Boolean(user?._id && caps?.canApprovePetitions && canDecidePetition(item, user._id, user.role === "admin")),
+    [user?._id, user?.role, caps?.canApprovePetitions],
+  );
+  const openSheet = useCallback((sheetId: string, studentCode: string) => {
+    const target = new URLSearchParams({ search: studentCode, studentCode });
+    router.push(`/${locale}/admin/control/${sheetId}?${target}`);
+    setSheetPetition(null);
+  }, [locale, router]);
   const levels = new Map<string, ControlPetitionGroup[]>();
   for (const group of groupsQuery.data ?? []) {
     const courses = levels.get(group.courseLevel) ?? [];
@@ -351,12 +378,8 @@ function ControlPetitionsContent() {
                     key={st.studentId}
                     className="inline-flex items-center gap-1 rounded-squircle border border-border/60 bg-background/50 px-1.5 py-0.5 text-[10px] font-mono"
                   >
-                    <bdi dir="ltr">{st.studentCode}</bdi>:{" "}
-                    <span>{st.currentScore ?? "—"}</span>
-                    <span>→</span>
-                    <strong className="text-primary">
-                      {st.proposedScore ?? st.proposedStatus}
-                    </strong>
+                    <bdi dir="ltr">{st.studentCode}</bdi>
+                    <ControlPetitionGradeChange item={st} isAr={isAr} />
                   </span>
                 ))}
                 {item.items.length > 3 && (
@@ -443,7 +466,7 @@ function ControlPetitionsContent() {
                 <div className="flex items-center gap-2 text-xs py-0.5">
                   <Eye className="size-3.5 text-primary" />
                   <span>
-                    {item.status === "PENDING" && caps?.canApprovePetitions
+                    {isDecidable(item)
                       ? isAr
                         ? "مراجعة والبت في الطلاب (موافقة / رفض)"
                         : "Review & Decide Students"
@@ -454,7 +477,9 @@ function ControlPetitionsContent() {
                 </div>
               ),
             },
-            {
+          ];
+          if (caps?.canView && item.items.length > 0) {
+            options.push({
               value: "open_sheet",
               label: (
                 <div className="flex items-center gap-2 text-xs py-0.5">
@@ -464,8 +489,8 @@ function ControlPetitionsContent() {
                   </span>
                 </div>
               ),
-            },
-          ];
+            });
+          }
 
           return (
             <TableCell className="w-14 text-center">
@@ -482,7 +507,8 @@ function ControlPetitionsContent() {
                       router.push(petitionHref(item.id));
                       markOpenedPetitionSeen(item);
                     } else if (val === "open_sheet") {
-                      router.push(`/${locale}/admin/control/${item.sheetId}`);
+                      if (item.items.length === 1) openSheet(item.sheetId, item.items[0].studentCode);
+                      else setSheetPetition(item);
                     }
                   }}
                   className="h-8 w-8 min-w-8 p-0 justify-center rounded-squircle border border-border/60 hover:bg-primary/10 [&>svg]:hidden"
@@ -496,14 +522,20 @@ function ControlPetitionsContent() {
     ],
     [
       isAr,
-      caps?.canApprovePetitions,
+      caps?.canView,
       user,
       router,
-      locale,
+      openSheet,
+      isDecidable,
       petitionHref,
       markOpenedPetitionSeen,
     ],
   );
+  const activeCourse = (groupsQuery.data ?? []).find((group) => group.courseId === courseId)
+    ?? data?.items.find((item) => item.courseId === courseId);
+  const courseLabel = activeCourse
+    ? `${activeCourse.courseCode} · ${(isAr ? activeCourse.courseNameAr : activeCourse.courseNameEn) || activeCourse.courseName}`
+    : isAr ? "المقرر المحدد" : "Selected course";
 
   return (
     <div className="space-y-6" dir={isAr ? "rtl" : "ltr"}>
@@ -547,6 +579,26 @@ function ControlPetitionsContent() {
           (summary?.unreadDecisionsCount ?? 0)
         }
       />
+
+      {sheetPetition && (
+        <Dialog open onOpenChange={(open) => { if (!open) setSheetPetition(null); }}>
+          <DialogContent flush dir={isAr ? "rtl" : "ltr"} className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>{isAr ? "فتح كشف رصد المقرر" : "Open course control sheet"}</DialogTitle>
+              <DialogDescription>{isAr ? "اختر الطالب لعرض صفّه في الكشف." : "Choose a student to show their row in the sheet."}</DialogDescription>
+            </DialogHeader>
+            <DialogBody className="space-y-2">
+              {sheetPetition.items.map((item) => (
+                <Button key={item.studentId} type="button" variant="outline" className="h-auto min-h-10 w-full justify-start whitespace-normal text-start"
+                  onClick={() => openSheet(sheetPetition.sheetId, item.studentCode)}>
+                  <bdi dir="ltr">{item.studentCode}</bdi>
+                  <span>{(isAr ? item.studentNameAr : item.studentName) || item.studentName || item.studentNameAr}</span>
+                </Button>
+              ))}
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {showPetition ? (
         petition ? (
@@ -743,7 +795,7 @@ function ControlPetitionsContent() {
                 type="button"
                 variant="ghost"
                 onClick={() => {
-                  setFilters({ courseId: "", courseLevel: "" });
+                  setFilters({ courseId: "", courseLevel: "" }, undefined, { resetPage: true });
                 }}
               >
                 {isAr ? "عرض كل المقررات" : "Show all courses"}
@@ -775,10 +827,11 @@ function ControlPetitionsContent() {
                       }
                       className="h-auto min-w-0 flex-wrap justify-between gap-2 whitespace-normal text-start"
                       onClick={() => {
-                        setFilters({
-                          courseId: group.courseId,
-                          courseLevel: level,
-                        });
+                        setFilters(
+                          { courseId: group.courseId, courseLevel: level },
+                          undefined,
+                          { resetPage: true },
+                        );
                       }}
                     >
                       <span>
@@ -798,11 +851,32 @@ function ControlPetitionsContent() {
             ))}
           </div>
 
+          {canBulkDecide && (
+            <ControlPetitionBulkDecisions
+              key={selectionScope}
+              isAr={isAr}
+              course={courseLabel}
+              filters={{ ...groupFilters, courseId, courseLevel: courseLevel || undefined }}
+              eligible={isDecidable}
+              selectedIds={selectedIds}
+              clearSelection={() => selectIds([])}
+            />
+          )}
+
           <DataTableShell
             mobileCards={{ identity: "course", summary: ["course","component","students","status"] }}
             columns={columns}
             data={data?.items ?? []}
             keyExtractor={(item) => item.id}
+            enableSelection={canBulkDecide}
+            isRowSelectable={isDecidable}
+            selectedKeys={selectedIds}
+            onSelectedKeysChange={selectIds}
+            selectionLabels={{
+              all: isAr ? "تحديد الالتماسات المتاحة في الصفحة" : "Select eligible petitions on this page",
+              row: (item) => isAr ? `تحديد الالتماس ${item.items[0]?.studentCode ?? item.courseCode}` : `Select petition ${item.items[0]?.studentCode ?? item.courseCode}`,
+              details: (item) => isAr ? `تفاصيل الالتماس ${item.items[0]?.studentCode ?? item.courseCode}` : `Petition details ${item.items[0]?.studentCode ?? item.courseCode}`,
+            }}
             isLoading={isLoading}
             isError={isError}
             error={error}

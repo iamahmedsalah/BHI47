@@ -265,6 +265,7 @@ interface Props {
   sheetDetails: ControlSheetDetails;
   locale: string;
   search: string;
+  exactStudentCode?: string;
   onSearchChange: (value: string) => void;
   onOpenScheme: () => void;
   onOpenSheetAudit: () => void;
@@ -282,6 +283,7 @@ export function ControlWorkbookGrid({
   sheetDetails: detail,
   locale,
   search,
+  exactStudentCode,
   onSearchChange,
   onOpenScheme,
   onOpenSheetAudit,
@@ -763,12 +765,15 @@ export function ControlWorkbookGrid({
     [caps.canEdit, isPartialOpen, key, partialAllowedSet],
   );
   const isPartialFilter = filter === "partial";
+  const exactSearch = Boolean(exactStudentCode && deferredSearch === normalizeSearchText(exactStudentCode));
   const searchableRows = useMemo(() => {
     if (!deferredSearch && !onlyMissing && !isPartialFilter) return sortedRows;
     return sortedRows.filter((row) => {
       if (
         deferredSearch &&
-        !searchIndex.get(row.studentId)?.includes(deferredSearch)
+        (exactSearch
+          ? normalizeSearchText(row.studentCode) !== deferredSearch
+          : !searchIndex.get(row.studentId)?.includes(deferredSearch))
       ) {
         return false;
       }
@@ -780,6 +785,7 @@ export function ControlWorkbookGrid({
   }, [
     sortedRows,
     deferredSearch,
+    exactSearch,
     onlyMissing,
     isPartialFilter,
     key,

@@ -909,7 +909,7 @@ export async function getControlPetitionsSummary(params?: {
   return res.data;
 }
 
-interface ControlPetitionFilters {
+export interface ControlPetitionFilters {
   academicYear?: string;
   semester?: Semester;
   component?: ControlComponentKey;

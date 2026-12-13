@@ -5,7 +5,6 @@ import React, { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ArrowRight,
   CheckCircle2,
   Clock,
   FileCheck2,
@@ -13,7 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ControlComponentKey, GradeStatus } from "@student-portal/shared";
+import type { ControlComponentKey } from "@student-portal/shared";
 import { getApiErrorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +34,7 @@ import {
   markControlPetitionSeen,
 } from "../api";
 import type { ControlPetition } from "../types";
+import { ControlPetitionGradeChange } from "./control-petition-grade-change";
 
 interface Props {
   petition: ControlPetition | null;
@@ -51,16 +51,6 @@ const COMPONENT_LABELS: Record<
   midterm: { ar: "الميدتيرم", en: "Midterm" },
   coursework: { ar: "أعمال السنة", en: "Coursework" },
   final: { ar: "النهائي (الفاينل)", en: "Final" },
-};
-
-const STATUS_LABELS: Record<GradeStatus, { ar: string; en: string }> = {
-  withdrawn: { ar: "منسحب", en: "Withdrawn" },
-  present: { ar: "حاضر", en: "Present" },
-  absent: { ar: "غائب", en: "Absent" },
-  excused: { ar: "بعذر", en: "Excused" },
-  banned: { ar: "محروم", en: "Banned" },
-  withheld: { ar: "محجوبة", en: "Withheld" },
-  incomplete: { ar: "غير مكتمل", en: "Incomplete" },
 };
 
 type DialogProps = Props & {
@@ -346,6 +336,8 @@ function ControlPetitionReview({
             ? (decisions[item.studentId] ?? "APPROVED")
             : item.decision;
           const delta =
+            item.currentStatus === "present" &&
+            item.proposedStatus === "present" &&
             item.currentScore != null && item.proposedScore != null
               ? Math.round((item.proposedScore - item.currentScore) * 100) / 100
               : null;
@@ -379,25 +371,7 @@ function ControlPetitionReview({
 
                 {/* Grade Before -> After */}
                 <div className="flex items-center gap-2 text-xs">
-                  <span className="rounded-squircle border border-border/70 bg-card px-2 py-0.5 font-mono">
-                    {item.currentScore != null
-                      ? item.currentScore
-                      : item.currentStatus
-                        ? isAr
-                          ? STATUS_LABELS[item.currentStatus].ar
-                          : STATUS_LABELS[item.currentStatus].en
-                        : isAr
-                          ? "بلا رصد"
-                          : "Unentered"}
-                  </span>
-                  <ArrowRight className="size-3.5 text-primary rtl:rotate-180" />
-                  <span className="rounded-squircle border border-primary/40 bg-primary/15 px-2.5 py-0.5 font-mono font-bold text-primary">
-                    {item.proposedScore != null
-                      ? item.proposedScore
-                      : isAr
-                        ? STATUS_LABELS[item.proposedStatus].ar
-                        : STATUS_LABELS[item.proposedStatus].en}
-                  </span>
+                  <ControlPetitionGradeChange item={item} isAr={isAr} />
                   {delta !== null && (
                     <Badge
                       variant="outline"
