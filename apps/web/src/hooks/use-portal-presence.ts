@@ -72,7 +72,7 @@ export function usePortalPresence(
       }
       lastSent = now;
       void api
-        .post("/auth/presence", null, { signal: request.signal })
+        .post("/auth/presence", {}, { signal: request.signal })
         .catch(() => undefined);
     };
     ping();

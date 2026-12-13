@@ -146,6 +146,8 @@
 
   --color-header: var(--header);
 
+  --color-presence-online: #34d399;
+
   --color-success: var(--success);
   --color-success-hover: var(--success-hover);
   --color-success-foreground: var(--success-foreground);

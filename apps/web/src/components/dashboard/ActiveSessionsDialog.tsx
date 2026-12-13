@@ -205,10 +205,10 @@ export function ActiveSessionsDialog({
                 <div>
                   <DialogTitle className="text-lg font-bold text-foreground flex flex-wrap items-center gap-2">
                     <span>{isAr ? 'المتواجدون بالبوابة الآن (مباشر)' : 'Live Connected Portal Users'}</span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-400">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-presence-online/30 bg-presence-online/10 px-2.5 py-0.5 text-xs font-semibold text-presence-online">
                       <span className="relative flex h-2 w-2">
-                        <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+                        <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-presence-online opacity-75"></span>
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-presence-online"></span>
                       </span>
                       <span>{onlineNow} {isAr ? 'متصل الآن' : 'online now'}</span>
                     </span>
@@ -244,18 +244,18 @@ export function ActiveSessionsDialog({
               className={cn(
                 'rounded-xl border p-2.5 text-center transition-all cursor-pointer select-none',
                 categoryTab === 'students' && statusFilter === 'online'
-                  ? 'border-emerald-500/60 bg-emerald-500/15 ring-1 ring-emerald-500/40'
-                  : 'border-border/60 bg-card/60 hover:bg-card hover:border-emerald-500/30',
+                  ? 'border-presence-online/60 bg-presence-online/15 ring-1 ring-presence-online/40'
+                  : 'border-border/60 bg-card/60 hover:bg-card hover:border-presence-online/30',
               )}
             >
               <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+                  <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-presence-online opacity-75"></span>
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-presence-online"></span>
                 </span>
                 <span>{isAr ? 'الطلاب المتصلون الآن' : 'Online Students'}</span>
               </div>
-              <p className="font-mono text-xl font-bold text-emerald-400 mt-0.5">
+              <p className="font-mono text-xl font-bold text-presence-online mt-0.5">
                 {onlineStudentsCount}
               </p>
             </div>
@@ -268,18 +268,18 @@ export function ActiveSessionsDialog({
               className={cn(
                 'rounded-xl border p-2.5 text-center transition-all cursor-pointer select-none',
                 categoryTab === 'staff' && statusFilter === 'online'
-                  ? 'border-cyan-500/60 bg-cyan-500/15 ring-1 ring-cyan-500/40'
-                  : 'border-border/60 bg-card/60 hover:bg-card hover:border-cyan-500/30',
+                  ? 'border-presence-online/60 bg-presence-online/15 ring-1 ring-presence-online/40'
+                  : 'border-border/60 bg-card/60 hover:bg-card hover:border-presence-online/30',
               )}
             >
               <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-muted-foreground">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-75"></span>
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-cyan-500"></span>
+                  <span className="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-presence-online opacity-75"></span>
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-presence-online"></span>
                 </span>
                 <span>{isAr ? 'الكادر الأكاديمي والإداري' : 'Online Faculty & Staff'}</span>
               </div>
-              <p className="font-mono text-xl font-bold text-cyan-400 mt-0.5">
+              <p className="font-mono text-xl font-bold text-presence-online mt-0.5">
                 {onlineStaffCount}
               </p>
             </div>
@@ -369,11 +369,11 @@ export function ActiveSessionsDialog({
                 className={cn(
                   'rounded-squircle px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer flex items-center gap-1',
                   statusFilter === 'online'
-                    ? 'bg-emerald-600/90 text-white font-semibold shadow-sm'
+                    ? 'bg-presence-online/20 text-presence-online font-semibold shadow-sm'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                <span className="h-1.5 w-1.5 rounded-full bg-presence-online" />
                 <span>{isAr ? 'متصل الآن' : 'Online'}</span>
               </button>
               <button
@@ -485,7 +485,7 @@ export function ActiveSessionsDialog({
                         <span
                           className={cn(
                             'absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background',
-                            item.isOnline ? 'bg-emerald-500' : 'bg-amber-500',
+                            item.isOnline ? 'bg-presence-online' : 'bg-amber-500',
                           )}
                           title={item.isOnline ? (isAr ? 'متصل الآن' : 'Online now') : (isAr ? 'نشط مؤخراً' : 'Active recently')}
                         />
@@ -497,6 +497,12 @@ export function ActiveSessionsDialog({
                           <span className="font-semibold text-sm text-foreground truncate">
                             {displayName}
                           </span>
+
+                          {item.isOnline && (
+                            <span className="rounded-squircle bg-presence-online/10 px-1.5 py-0.5 text-[10px] font-semibold text-presence-online">
+                              {isAr ? 'متصل الآن' : 'Online now'}
+                            </span>
+                          )}
 
                           {/* Student Code (Shown ONLY for students, NEVER for staff/admin) */}
                           {isStudent && item.studentCode ? (
@@ -602,7 +608,10 @@ export function ActiveSessionsDialog({
         {/* Footer */}
         <div className="p-4 border-t border-border/60 bg-surface/20 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span
+              aria-hidden="true"
+              className={cn('h-2 w-2 rounded-full', connected ? 'bg-presence-online' : 'bg-muted-foreground')}
+            />
             <span>
               {isAr
                 ? (connected ? 'التحديث اللحظي متصل' : 'تحديث تلقائي كل 15 ثانية')

@@ -413,7 +413,8 @@ async function assertHelpNotePresentation(browser, phone, locale, reviewReason) 
       await desktop.keyboard.press('Escape');
       await wide.panels[1].waitFor({ state: 'hidden' });
       assert.equal(await wide.triggers[1].getAttribute('aria-expanded'), 'false');
-      assert.ok(await wide.triggers[1].evaluate((node) => node === document.activeElement));
+      // Radix restores focus asynchronously after the popover unmounts.
+      await wide.triggers[1].and(desktop.locator(':focus')).waitFor({ timeout: 5_000 });
     }
     assert.equal(backgroundsByTheme.size, 2);
     await wide.review.hover();

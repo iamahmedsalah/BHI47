@@ -3,6 +3,7 @@ import { type INestApplication } from '@nestjs/common';
 import { getModelToken } from '@nestjs/mongoose';
 import { JwtService } from '@nestjs/jwt';
 import compression from 'compression';
+import { json } from 'express';
 import cookieParser from 'cookie-parser';
 import { randomBytes } from 'node:crypto';
 import { Types, type Model } from 'mongoose';
@@ -41,6 +42,7 @@ describe('portal SSE (isolated localhost)', () => {
     app.setGlobalPrefix('api');
     app.use(cookieParser());
     app.use(compression());
+    app.use(json({ limit: '4mb' }));
     app.useGlobalInterceptors(new TransformInterceptor());
     await app.listen(0, '127.0.0.1');
     root = new URL(await app.getUrl());
@@ -115,17 +117,45 @@ describe('portal SSE (isolated localhost)', () => {
       expect((await reader.read()).value).toContain('event: ready');
       const bus = app.get(RealtimeBus);
       bus.publish(`quiz:${new Types.ObjectId().toString()}`);
-      const heartbeat = await fetch(new URL('/api/auth/presence', root), {
-        method: 'POST',
-        headers: {
-          cookie: admin.cookie,
-          'x-csrf-token': admin.csrf,
-          origin: process.env.CLIENT_URL ?? 'http://localhost:3000',
-        },
-      });
-      expect(heartbeat.status).toBe(204);
+      const list = async () => {
+        const response = await fetch(
+          new URL('/api/admin/students/active-sessions?status=online&role=students', root),
+          { headers: { cookie: admin.cookie } },
+        );
+        expect(response.status).toBe(200);
+        return (await response.json()).data as {
+          items: { _id: string; isOnline: boolean }[];
+          summary: { onlineStudents: number };
+        };
+      };
+      const before = await list();
+      expect(before.items).not.toContainEqual(
+        expect.objectContaining({ _id: String(student.id) }),
+      );
+
+      const heartbeat = (body: string) =>
+        fetch(new URL('/api/auth/presence', root), {
+          method: 'POST',
+          headers: {
+            cookie: student.cookie,
+            'content-type': 'application/json',
+            'x-csrf-token': student.csrf,
+            origin: process.env.CLIENT_URL ?? 'http://localhost:3000',
+          },
+          body,
+        });
+      const rejected = await heartbeat('null');
+      expect(rejected.status).toBe(400);
+      await rejected.body?.cancel();
+      expect((await heartbeat('{}')).status).toBe(204);
       expect((await reader.read()).value).toContain(
         'data: {"scopes":["presence"]}',
+      );
+
+      const online = await list();
+      expect(online.summary.onlineStudents).toBe(before.summary.onlineStudents + 1);
+      expect(online.items).toContainEqual(
+        expect.objectContaining({ _id: String(student.id), isOnline: true }),
       );
 
       await admin.revoke();
