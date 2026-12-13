@@ -119,7 +119,10 @@ describe('portal SSE (isolated localhost)', () => {
       bus.publish(`quiz:${new Types.ObjectId().toString()}`);
       const list = async () => {
         const response = await fetch(
-          new URL('/api/admin/students/active-sessions?status=online&role=students', root),
+          new URL(
+            '/api/admin/students/active-sessions?status=online&role=students',
+            root,
+          ),
           { headers: { cookie: admin.cookie } },
         );
         expect(response.status).toBe(200);
@@ -153,7 +156,9 @@ describe('portal SSE (isolated localhost)', () => {
       );
 
       const online = await list();
-      expect(online.summary.onlineStudents).toBe(before.summary.onlineStudents + 1);
+      expect(online.summary.onlineStudents).toBe(
+        before.summary.onlineStudents + 1,
+      );
       expect(online.items).toContainEqual(
         expect.objectContaining({ _id: String(student.id), isOnline: true }),
       );
