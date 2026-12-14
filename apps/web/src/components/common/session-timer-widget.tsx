@@ -19,6 +19,7 @@ interface SessionTimeoutDialogProps {
   enabled: boolean;
   serverIdleExpiresAt?: string | null;
   idleTimeoutSeconds?: number | null;
+  onPresenceConfirmed?: (sentAt: number) => void;
   onLogout: () => Promise<void> | void;
 }
 
@@ -33,6 +34,7 @@ export function SessionTimeoutDialog({
   serverIdleExpiresAt,
   idleTimeoutSeconds,
   onLogout,
+  onPresenceConfirmed,
 }: SessionTimeoutDialogProps) {
   const isAr = locale === 'ar';
 
@@ -48,6 +50,7 @@ export function SessionTimeoutDialog({
     enabled,
     serverIdleExpiresAt,
     idleTimeoutSeconds,
+    onPresenceConfirmed,
   });
 
   if (!enabled || !isExpiringSoon) return null;

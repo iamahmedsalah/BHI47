@@ -133,7 +133,7 @@ export function AuthProvider({
     enabled: !isLoggingOut && !isPublicMarketingRoute(pathname),
   });
 
-  usePortalPresence(meQuery.data?._id,
+  const confirmPresence = usePortalPresence(meQuery.data?._id,
     !isLoggingOut && !meQuery.isError && !meQuery.data?.mustChangePassword && !isPublicRoute(pathname),
     meQuery.data?.session?.absoluteExpiresAt);
 
@@ -361,6 +361,8 @@ export function AuthProvider({
       {children}
       {meQuery.data?._id && !isLoggingOut && (
         <SessionTimeoutDialog
+          key={`${meQuery.data._id}:${meQuery.data.session?.absoluteExpiresAt ?? ""}`}
+          onPresenceConfirmed={confirmPresence}
           role={meQuery.data.role}
           locale={locale}
           enabled={!meQuery.isError && !isLoggingOut}

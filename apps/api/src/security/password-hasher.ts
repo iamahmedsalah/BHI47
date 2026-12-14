@@ -1,3 +1,4 @@
+import { measureDatabaseStage } from '../core/metrics/request-query-context';
 import {
   Injectable,
   ServiceUnavailableException,
@@ -20,13 +21,20 @@ export class PasswordHasher {
   private readonly waiters: Array<() => void> = [];
 
   // One bounded queue for account passwords, OTPs and passkey password step-up.
-  private async bounded<T>(work: () => Promise<T>): Promise<T> {
+  private async bounded<T>(
+    work: () => Promise<T>,
+    measureVerification = false,
+  ): Promise<T> {
     if (this.active >= 2) {
       if (this.waiters.length >= 32)
         throw new ServiceUnavailableException(
           'Authentication is busy. Please retry shortly.',
         );
-      await new Promise<void>((resolve) => this.waiters.push(resolve));
+      const wait = () =>
+        new Promise<void>((resolve) => this.waiters.push(resolve));
+      if (measureVerification)
+        await measureDatabaseStage('auth.login.password.queue', wait);
+      else await wait();
     } else {
       this.active++;
     }
@@ -58,11 +66,13 @@ export class PasswordHasher {
     }
     return this.bounded(async () => {
       try {
-        return await bcrypt.compare(password, encoded);
+        return await measureDatabaseStage('auth.login.password.compare', () =>
+          bcrypt.compare(password, encoded),
+        );
       } catch {
         return false;
       }
-    });
+    }, true);
   }
 }
 

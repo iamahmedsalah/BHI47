@@ -1,3 +1,4 @@
+import { measureDatabaseStage } from '../../core/metrics/request-query-context';
 import {
   HttpException,
   Injectable,
@@ -161,7 +162,15 @@ export class RateLimiterService implements OnModuleInit {
   async apply(req: Request, res: Response, next: NextFunction): Promise<void> {
     const rules = findRateLimitRules(req).filter((rule) => !rule.scope);
     try {
-      await this.enforceRules(req, res, rules);
+      const path = req.path;
+      if (
+        path === '/api/auth/student/login' ||
+        path === '/api/auth/admin/login'
+      )
+        await measureDatabaseStage('auth.login.rateLimit', () =>
+          this.enforceRules(req, res, rules),
+        );
+      else await this.enforceRules(req, res, rules);
       next();
     } catch (error) {
       if (!(error instanceof HttpException)) throw error;

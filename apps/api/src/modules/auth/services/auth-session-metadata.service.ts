@@ -1,3 +1,4 @@
+import { measureDatabaseStage } from '../../../core/metrics/request-query-context';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
@@ -103,6 +104,11 @@ export class AuthSessionMetadataService {
     { expires: number; value: Partial<SessionMetadata> }
   >();
 
+  private readonly lookups = new Map<
+    string,
+    Promise<Partial<SessionMetadata>>
+  >();
+
   constructor(private readonly config: ConfigService) {}
 
   async resolve(req?: Request): Promise<SessionMetadata> {
@@ -161,6 +167,25 @@ export class AuthSessionMetadataService {
     const cached = this.cache.get(ip);
     if (cached && cached.expires > Date.now())
       return { ...metadata, ...cached.value, ...edgeMetadata };
+    const value = await measureDatabaseStage(
+      'auth.login.session.geoLookup',
+      () => this.getLocation(ip),
+    );
+    return { ...metadata, ...value, ...edgeMetadata };
+  }
+
+  private getLocation(ip: string) {
+    const existing = this.lookups.get(ip);
+    if (existing) return existing;
+    if (this.lookups.size >= 32) return this.lookupLocation(ip);
+    const pending = this.lookupLocation(ip).finally(() =>
+      this.lookups.delete(ip),
+    );
+    this.lookups.set(ip, pending);
+    return pending;
+  }
+
+  private async lookupLocation(ip: string): Promise<Partial<SessionMetadata>> {
     let value: Partial<SessionMetadata> = {};
     try {
       // Fixed HTTPS host and a validated IP: no caller-controlled URLs or private IP lookups.
@@ -210,6 +235,6 @@ export class AuthSessionMetadataService {
       expires: Date.now() + (value.locationSource ? 3600000 : 60000),
       value,
     });
-    return { ...metadata, ...value, ...edgeMetadata };
+    return value;
   }
 }

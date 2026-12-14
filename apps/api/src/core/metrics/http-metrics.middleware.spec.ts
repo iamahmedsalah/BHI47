@@ -35,6 +35,32 @@ describe('HTTP response metrics', () => {
     },
   );
 
+  it.each([
+    [200, 0],
+    [403, 1],
+  ])(
+    'separates stream lifetime from HTTP metrics for status %i',
+    (statusCode, observations) => {
+      const recordHttpRequest = jest.fn();
+      const res = Object.assign(new EventEmitter(), {
+        statusCode,
+        getHeader: () => 'text/event-stream; charset=utf-8',
+      });
+      createHttpMetricsMiddleware({
+        recordHttpRequest,
+      } as unknown as MetricsService)(
+        {
+          method: 'GET',
+          originalUrl: '/api/realtime/events?scopes=presence',
+        } as Request,
+        res as unknown as Response,
+        jest.fn(),
+      );
+      res.emit('finish');
+      expect(recordHttpRequest).toHaveBeenCalledTimes(observations);
+    },
+  );
+
   it.each(['/api/metrics', '/api/metrics/summary', '/api/admin/metrics'])(
     'excludes %s and strips identifiers and query strings',
     (path) => {

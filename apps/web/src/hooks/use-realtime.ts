@@ -29,7 +29,7 @@ function notify(scopes: Iterable<Scope>) {
   }
 }
 
-function syncSource() {
+function syncSource(reconnecting = false) {
   const scopes = [...listeners.keys()].sort().join(",");
   if (scopes === activeScopes && (source || retry)) return;
   activeScopes = scopes;
@@ -40,7 +40,7 @@ function syncSource() {
   setConnected(false);
   if (!scopes || typeof EventSource === "undefined") return;
 
-  const url = `${apiBaseUrl}/realtime/events?${new URLSearchParams({ scopes })}`;
+  const url = `${apiBaseUrl}/realtime/events?${new URLSearchParams(reconnecting ? { scopes, reconnect: "1" } : { scopes })}`;
   const next = new EventSource(url, { withCredentials: true });
   source = next;
   next.addEventListener("ready", () => {
@@ -62,7 +62,7 @@ function syncSource() {
     retry = setTimeout(
       () => {
         retry = undefined;
-        syncSource();
+        syncSource(true);
       },
       retryDelay + Math.random() * 1_000,
     );

@@ -123,7 +123,10 @@ import { QuizImageService } from './services/quiz-image.service';
 import { analyzeQuiz } from './quiz-analytics';
 import { QueueService } from '../../core/queues/queue.service';
 import { RealtimeBus } from '../../core/realtime/realtime-bus.service';
-import { reuseRequestRead } from '../../core/metrics/request-query-context';
+import {
+  measureDatabaseStage,
+  reuseRequestRead,
+} from '../../core/metrics/request-query-context';
 import { parseSessionDevice } from '../auth/services/auth-session-metadata.service';
 
 const QUIZ_TIMEOUT_GRACE_MS = 15_000;
@@ -1629,15 +1632,17 @@ export class QuizzesService {
     // 3. Find student's submissions and active attempts in parallel with narrow projections
     const quizIds = quizzes.map((q) => q._id);
     const [submissions, attempts] = await Promise.all([
-      this.submissionModel
-        .find({
-          quizId: { $in: quizIds },
-          studentId: studentUserObjectId,
-        })
-        .select(
-          'quizId score totalMarks percentage isPassed submittedAt durationSeconds',
-        )
-        .lean(),
+      measureDatabaseStage('quiz.list.submissions', () =>
+        this.submissionModel
+          .find({
+            quizId: { $in: quizIds },
+            studentId: studentUserObjectId,
+          })
+          .select(
+            'quizId score totalMarks percentage isPassed submittedAt durationSeconds',
+          )
+          .lean(),
+      ),
       this.attemptModel
         .find({
           quizId: { $in: quizIds },

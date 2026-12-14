@@ -171,6 +171,31 @@ describe('session device and network metadata', () => {
       ).toMatchObject({ networkType });
     },
   );
+
+  it('shares a cold lookup for one IP while preserving per-request metadata', async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ success: true, city: 'Alexandria' })),
+        ),
+      );
+    const service = new AuthSessionMetadataService(new ConfigService());
+    const [wifi, cellular, distinct] = await Promise.all([
+      service.resolve(request('8.8.8.8', { 'x-client-network-type': 'wifi' })),
+      service.resolve(
+        request('8.8.8.8', { 'x-client-network-type': 'cellular' }),
+      ),
+      service.resolve(request('1.1.1.1')),
+    ]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(wifi).toMatchObject({ networkType: 'wifi', location: 'Alexandria' });
+    expect(cellular).toMatchObject({
+      networkType: 'cellular',
+      location: 'Alexandria',
+    });
+    expect(distinct.networkType).toBeUndefined();
+  });
   it('enriches Vercel location with the ISP organization fallback without replacing edge coordinates', async () => {
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

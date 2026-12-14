@@ -1328,6 +1328,11 @@ try {
   });
   const laptop = await browser.newPage({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0' });
   try {
+    let phoneStatusRequests = 0;
+    phone.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/attempt-status')) phoneStatusRequests++;
+    });
+    await phone.clock.install();
     await phone.goto(`${address}/en/dashboard/quizzes`);
     await phone.getByRole('button', { name: 'Start Quiz Now', exact: true }).tap();
     await phone.getByRole('button', { name: 'I Understand & Start Quiz', exact: true }).tap();
@@ -1335,6 +1340,23 @@ try {
       phone.waitForResponse((response) => response.url().endsWith('/save-draft')),
       phone.getByRole('button', { name: '5', exact: true }).tap(),
     ]);
+    const initialStatusRequests = phoneStatusRequests;
+    assert.ok(initialStatusRequests >= 1);
+    await phone.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await phone.clock.fastForward(21_000);
+    assert.equal(phoneStatusRequests, initialStatusRequests, 'hidden attempts do not poll');
+    await Promise.all([
+      phone.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/attempt-status')),
+      phone.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event('online'));
+      }),
+    ]);
+    assert.equal(phoneStatusRequests, initialStatusRequests + 1, 'return and reconnect share one refresh');
     await laptop.clock.setFixedTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
     await laptop.goto(`${address}/en/dashboard/quizzes`);
     await laptop.getByRole('button', { name: 'Resume Quiz in Progress', exact: true }).click();
@@ -1345,6 +1367,10 @@ try {
     const timer = laptop.getByText(/^00:[0-5]\d$/);
     await timer.waitFor();
     assert.ok(Number((await timer.textContent()).split(':')[1]) <= 55, 'device clock and handoff do not reset the timer');
+    await Promise.all([
+      phone.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/attempt-status')),
+      phone.clock.fastForward(21_000),
+    ]);
     await phone.getByRole('heading', { name: 'Quiz opened somewhere else' }).waitFor();
     await phone.getByRole('status').filter({ hasText: 'Current device · Desktop or laptop' }).waitFor();
     assert.equal(await phone.getByRole('button', { name: 'Submit Quiz Now' }).count(), 0);

@@ -10,6 +10,7 @@ import { Types, type Model } from 'mongoose';
 import { PERMISSIONS } from '@student-portal/shared';
 import { AppModule } from '../src/app.module';
 import { RealtimeBus } from '../src/core/realtime/realtime-bus.service';
+import { MetricsService } from '../src/core/metrics/metrics.service';
 import { TransformInterceptor } from '../src/common/interceptors/transform.interceptor';
 import { AuthSessionService } from '../src/modules/auth/services/auth-session.service';
 import {
@@ -93,7 +94,10 @@ describe('portal SSE (isolated localhost)', () => {
   });
 
   it('checks permissions, delivers scoped events and stops when a session is revoked', async () => {
-    const url = new URL('/api/realtime/events?scopes=presence', root);
+    const url = new URL(
+      '/api/realtime/events?scopes=presence&reconnect=1',
+      root,
+    );
     const student = await signIn('student');
     const forbidden = await fetch(url, { headers: { cookie: student.cookie } });
     expect(forbidden.status).toBe(403);
@@ -115,6 +119,15 @@ describe('portal SSE (isolated localhost)', () => {
         .body!.pipeThrough(new TextDecoderStream())
         .getReader();
       expect((await reader.read()).value).toContain('event: ready');
+      const registry = app.get(MetricsService).getRegistry();
+      const ready = await registry.getSingleMetricAsString(
+        'portal_realtime_ready_seconds',
+      );
+      expect(ready).toContain('portal_realtime_ready_seconds_count 1');
+      const reconnects = await registry.getSingleMetricAsString(
+        'portal_realtime_reconnects_total',
+      );
+      expect(reconnects).toContain('portal_realtime_reconnects_total 2');
       const bus = app.get(RealtimeBus);
       bus.publish(`quiz:${new Types.ObjectId().toString()}`);
       const list = async () => {
@@ -136,8 +149,8 @@ describe('portal SSE (isolated localhost)', () => {
         expect.objectContaining({ _id: String(student.id) }),
       );
 
-      const heartbeat = (body: string) =>
-        fetch(new URL('/api/auth/presence', root), {
+      const heartbeat = (path: string, body: string) =>
+        fetch(new URL(`/api/auth/${path}`, root), {
           method: 'POST',
           headers: {
             cookie: student.cookie,
@@ -147,10 +160,17 @@ describe('portal SSE (isolated localhost)', () => {
           },
           body,
         });
-      const rejected = await heartbeat('null');
+      const rejected = await heartbeat('presence', 'null');
       expect(rejected.status).toBe(400);
       await rejected.body?.cancel();
-      expect((await heartbeat('{}')).status).toBe(204);
+      const idleOnly = await heartbeat('heartbeat', '{}');
+      expect(idleOnly.status).toBe(200);
+      expect((await idleOnly.json()).data.presenceRecordedAt).toBeUndefined();
+      const combined = await heartbeat('heartbeat', '{"visible":true}');
+      expect(combined.status).toBe(200);
+      expect((await combined.json()).data.presenceRecordedAt).toEqual(
+        expect.any(String),
+      );
       expect((await reader.read()).value).toContain(
         'data: {"scopes":["presence"]}',
       );
@@ -162,12 +182,19 @@ describe('portal SSE (isolated localhost)', () => {
       expect(online.items).toContainEqual(
         expect.objectContaining({ _id: String(student.id), isOnline: true }),
       );
+      expect((await heartbeat('presence', '{}')).status).toBe(204);
 
       await admin.revoke();
       expect((await reader.read()).done).toBe(true);
       const reconnect = await fetch(url, { headers: { cookie: admin.cookie } });
       expect(reconnect.status).toBe(401);
       await reconnect.body?.cancel();
+      const lifetime = await registry.getSingleMetricAsString(
+        'portal_realtime_lifetime_seconds',
+      );
+      expect(lifetime).toContain(
+        'portal_realtime_lifetime_seconds_count{reason="authorization_lost"} 1',
+      );
     } finally {
       connection.abort();
     }

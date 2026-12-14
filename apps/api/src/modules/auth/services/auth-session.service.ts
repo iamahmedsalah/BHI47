@@ -1,3 +1,4 @@
+import { measureDatabaseStage } from '../../../core/metrics/request-query-context';
 import {
   Injectable,
   Optional,
@@ -128,7 +129,10 @@ export class AuthSessionService {
           existing.sub === claims.sub &&
           (existing.tokenVersion ?? 0) === (claims.tokenVersion ?? 0)
         ) {
-          await this.sessionStore.assertActive(existing, existingToken);
+          const store = this.sessionStore;
+          await measureDatabaseStage('auth.login.session.reuse', () =>
+            store.assertActive(existing, existingToken),
+          );
           token = existingToken;
           claims = existing;
         }
@@ -136,7 +140,11 @@ export class AuthSessionService {
         /* Expired/revoked cookies require the freshly verified session. */
       }
     }
-    await this.sessionStore.register(claims, await this.metadata?.resolve(req));
+    const metadata = await measureDatabaseStage(
+      'auth.login.session.metadata',
+      async () => this.metadata?.resolve(req),
+    );
+    await this.sessionStore.register(claims, metadata);
     const maxAge = Math.max(0, claims.exp * 1000 - Date.now());
     res.cookie('access_token', token, {
       ...this.getCookieOptions(true),
@@ -186,13 +194,13 @@ export class AuthSessionService {
     );
   }
 
-  async touchSession(token?: string) {
+  async touchSession(token?: string, visible = false) {
     if (!token || !this.sessionStore) return null;
     try {
       const claims = this.jwtService.verify<SessionClaims>(token, {
         algorithms: ['HS256'],
       });
-      return await this.sessionStore.touch(claims, token);
+      return await this.sessionStore.touch(claims, token, visible);
     } catch {
       return null;
     }

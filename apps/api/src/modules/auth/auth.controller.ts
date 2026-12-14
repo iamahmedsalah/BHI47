@@ -70,13 +70,14 @@ export class AuthController {
     @Res({ passthrough: true }) res: express.Response,
     @Req() req: express.Request,
   ) {
-    const result = await this.authService.adminLogin(dto);
-    const csrfToken = await this.authService.setCookieToken(
-      res,
-      result.token,
-      req,
-    );
-    return { user: result.user, csrfToken };
+    return measureDatabaseStage('auth.login', async () => {
+      const result = await this.authService.adminLogin(dto);
+      const csrfToken = await measureDatabaseStage(
+        'auth.login.storeSession',
+        () => this.authService.setCookieToken(res, result.token, req),
+      );
+      return { user: result.user, csrfToken };
+    });
   }
 
   @Get('me')
@@ -285,7 +286,13 @@ export class AuthController {
   })
   async heartbeat(
     @CurrentUser('_id') userId: string,
-    @Body() body: { route?: string; action?: string; actionAr?: string },
+    @Body()
+    body: {
+      route?: string;
+      action?: string;
+      actionAr?: string;
+      visible?: boolean;
+    },
     @Headers('user-agent') userAgent?: string,
     @Req() req?: express.Request,
   ) {
@@ -297,11 +304,21 @@ export class AuthController {
         ),
         typeof this.authService.touchSession === 'function'
           ? measureDatabaseStage('auth.heartbeat.touch', () =>
-              this.authService.touchSession(req?.cookies?.access_token),
+              this.authService.touchSession(
+                req?.cookies?.access_token,
+                body?.visible === true,
+              ),
             )
           : Promise.resolve(null),
       ]),
     );
-    return session ? { ok: true, session } : { ok: true };
+    if (!session) return { ok: true };
+    const { becameVisible, presenceRecordedAt, ...timing } = session;
+    if (becameVisible) this.realtime?.publish('presence');
+    return {
+      ok: true,
+      session: timing,
+      ...(presenceRecordedAt ? { presenceRecordedAt } : {}),
+    };
   }
 }

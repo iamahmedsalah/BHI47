@@ -349,17 +349,40 @@ function TakeQuizModal({
   }, [availabilityChanged, queryClient]);
   const quiz = attemptData?.quiz;
   const allowResume = (attemptData?.allowResume ?? attemptData?.quiz?.allowResume) !== false;
+  const [attemptPollMs] = useState(() => 15_000 + Math.floor(Math.random() * 5_001));
+  const canReadAttempt = Boolean(
+    quizId && open && attemptData && !submissionResult && !terminatedByExit && !hasMoved,
+  );
   const attemptStatusQuery = useQuery({
     queryKey: ['quiz-attempt-status', quizId, clientId],
     queryFn: ({ signal }) => getQuizAttemptStatus(quizId!, clientId, signal),
-    enabled: Boolean(quizId && open && attemptData && !submissionResult && !terminatedByExit),
+    enabled: canReadAttempt,
     retry: false,
-    refetchInterval: (query) => allowResume && !hasMoved && query.state.data?.state !== 'moved' && !timeExpired ? 5_000 : false,
-    refetchIntervalInBackground: true,
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
+    refetchInterval: ({ state }) =>
+      allowResume && !timeExpired && (!state.data || state.data.state === 'active') ? attemptPollMs : false,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
   const status = attemptStatusQuery.data;
+  const refetchAttemptStatus = attemptStatusQuery.refetch;
+  const canRefreshAttempt = canReadAttempt && status?.state !== 'moved';
+  useEffect(() => {
+    if (!canRefreshAttempt) return;
+    let lastRefresh = -Infinity;
+    const refresh = () => {
+      const now = performance.now();
+      if (document.visibilityState !== 'visible' || !navigator.onLine || now - lastRefresh < 750) return;
+      lastRefresh = now;
+      void refetchAttemptStatus({ cancelRefetch: false });
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [canRefreshAttempt, refetchAttemptStatus]);
   const awaitingReceipt = status?.state === 'finalizing' ||
     status?.attemptStatus === 'submitted' || status?.attemptStatus === 'terminated_by_exit';
   const moved = hasMoved || status?.state === 'moved';
@@ -460,7 +483,10 @@ function TakeQuizModal({
         continue;
       }
       const pending = saveQuizDraft(quizId, answers, clientId, draftRevisionRef.current).then((ack) => {
-        if (!ack.success) throw new Error('Quiz draft was not saved');
+        if (!ack.success) {
+          void refetchAttemptStatus({ cancelRefetch: false });
+          throw new Error('Quiz draft was not saved');
+        }
         lastSavedHashRef.current = hash;
       });
       draftInFlightRef.current = pending;
@@ -470,7 +496,7 @@ function TakeQuizModal({
         if (draftInFlightRef.current === pending) draftInFlightRef.current = null;
       }
     }
-  }, [quizId, clientId, moved, timeExpired]);
+  }, [quizId, clientId, moved, timeExpired, refetchAttemptStatus]);
 
   const handleSelectOption = React.useCallback(
     (questionId: string, optIndex: number) => {

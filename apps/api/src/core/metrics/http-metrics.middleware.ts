@@ -16,6 +16,7 @@ const TIMED_ROUTES = new Set([
   '/api/students/me/syllabi',
   '/api/auth/heartbeat',
   '/api/auth/student/login',
+  '/api/auth/admin/login',
 ]);
 
 export function normalizeMetricRoute(url: string): string {
@@ -63,6 +64,15 @@ export function createHttpMetricsMiddleware(
         };
       }
       res.once('finish', () => {
+        // SSE has its own readiness and lifetime metrics.
+        if (
+          res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          String(res.getHeader?.('content-type') ?? '').startsWith(
+            'text/event-stream',
+          )
+        )
+          return;
         markRequestTiming(context, 'response.finish');
         const matchedPath: unknown = req.route?.path;
         const recordedRoute =

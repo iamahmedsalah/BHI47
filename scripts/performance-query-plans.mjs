@@ -148,6 +148,20 @@ async function main() {
         studentId: sample._id, academicYear: term.academicYear, semester: term.semester,
       }, { projection: { _id: 1 }, limit: 1 }));
     }
+    if (process.env.PERF_QUIZ_IDS) {
+      const ids = [...new Set(process.env.PERF_QUIZ_IDS.split(',').map((id) => id.trim()))];
+      if (!sample || ids.length > 100 || ids.some((id) => !/^[a-f\d]{24}$/i.test(id)))
+        throw new Error('Supply a student and 1 to 100 quiz IDs for the diagnostic.');
+      const quizIds = ids.map((id) => new mongoose.Types.ObjectId(id));
+      cases.push(
+        find('quiz-list.submissions', 'quiz_submissions', { studentId: sample._id, quizId: { $in: quizIds } }, {
+          projection: { quizId: 1, score: 1, totalMarks: 1, percentage: 1, isPassed: 1, submittedAt: 1, durationSeconds: 1 },
+        }),
+        find('quiz-admin.submissions', 'quiz_submissions', { quizId: quizIds[0] }, {
+          sort: { submittedAt: -1 },
+        }),
+      );
+    }
     const syllabi = process.argv.includes('--syllabi') ? await syllabiDiagnostics(db, sample?._id) : null;
     if (syllabi) cases.push(...syllabi.cases);
     const collections = [...new Set(cases.map(({ command }) => command.find ?? command.aggregate))];

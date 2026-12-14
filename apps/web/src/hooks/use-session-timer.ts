@@ -74,6 +74,7 @@ interface UseSessionTimerOptions {
   enabled?: boolean;
   serverIdleExpiresAt?: string | null;
   idleTimeoutSeconds?: number | null;
+  onPresenceConfirmed?: (sentAt: number) => void;
 }
 
 export function useSessionTimer({
@@ -82,6 +83,7 @@ export function useSessionTimer({
   enabled = true,
   serverIdleExpiresAt,
   idleTimeoutSeconds,
+  onPresenceConfirmed,
 }: UseSessionTimerOptions) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
@@ -206,12 +208,15 @@ export function useSessionTimer({
         const res = await api.post<{
           ok?: boolean;
           session?: { idleExpiresAt?: string };
+          presenceRecordedAt?: string;
         }>('/auth/heartbeat', {
           route: opts?.route ?? pathname,
+          ...(onPresenceConfirmed ? { visible: true } : {}),
           ...(opts?.action ? { action: opts.action, actionAr: opts.actionAr } : {}),
         }, { timeout: 12_000, signal });
         const expiry = Date.parse(res.data?.session?.idleExpiresAt ?? '');
         if (signal.aborted || isLoggingOutRef.current || !Number.isFinite(expiry)) return false;
+        if (res.data.presenceRecordedAt) onPresenceConfirmed?.(now);
         publishActivityDeadline(expiry);
         return true;
       };
@@ -228,7 +233,7 @@ export function useSessionTimer({
         });
       return heartbeatInFlight.current;
     },
-    [enabled, pathname, publishActivityDeadline],
+    [enabled, onPresenceConfirmed, pathname, publishActivityDeadline],
   );
 
   // Explicit user click on "Continue Session" in the 2-minute warning modal

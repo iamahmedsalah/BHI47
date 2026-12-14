@@ -89,8 +89,8 @@ export class AuthService {
     return this.sessionService.revokeSession(token);
   }
 
-  touchSession(token?: string) {
-    return this.sessionService.touchSession(token);
+  touchSession(token?: string, visible = false) {
+    return this.sessionService.touchSession(token, visible);
   }
 
   recordPresence(token: string) {

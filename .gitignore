@@ -57,6 +57,7 @@ build_import_files.mjs
 !/scripts/
 /scripts/*
 !/scripts/performance-http-benchmark.mjs
+!/scripts/performance-student-burst.mjs
 !/scripts/performance-ui.browser.cjs
 !/scripts/performance-evidence.mjs
 !/scripts/performance-evidence.test.mjs

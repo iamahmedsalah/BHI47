@@ -1,3 +1,4 @@
+import { measureDatabaseStage } from '../../../core/metrics/request-query-context';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -111,32 +112,43 @@ export class AuthSessionStore {
       throw new UnauthorizedException('Invalid session');
     const now = new Date();
     const idleExpiresAt = this.computeIdleExpiresAt(claims.exp, now.getTime());
+    let inserted = false;
     try {
-      // The hashed SID is the database idempotency key. Retries never change the
-      // original expiry/creation time or remove a revocation tombstone.
-      await this.records.updateOne(
-        { _id: this.key(claims, '') },
-        {
-          $setOnInsert: {
-            userId: claims.sub,
-            tokenVersion: claims.tokenVersion ?? 0,
-            expiresAt: new Date(claims.exp * 1000),
-            createdAt: now,
-            lastActivityAt: now,
-            idleExpiresAt,
-            ...metadata,
-          },
-        },
-        { upsert: true },
+      // Only the first registration sets ownership and expiration.
+      const result = await measureDatabaseStage(
+        'auth.login.session.upsert',
+        () =>
+          this.records.updateOne(
+            { _id: this.key(claims, '') },
+            {
+              $setOnInsert: {
+                userId: claims.sub,
+                tokenVersion: claims.tokenVersion ?? 0,
+                expiresAt: new Date(claims.exp * 1000),
+                createdAt: now,
+                lastActivityAt: now,
+                lastAuthenticatedAt: now,
+                idleExpiresAt,
+                ...metadata,
+              },
+            },
+            { upsert: true },
+          ),
       );
+      inserted = result.upsertedCount === 1;
     } catch (error) {
       // Concurrent first upserts can race on MongoDB's unique _id index.
       if ((error as { code?: number }).code !== 11000) throw error;
     }
-    await this.assertActive(claims, '');
-    // A verified repeat sign-in may reuse the SID. Record its actual time without
-    // extending the original expiry, changing ownership or reviving revocations.
-    await this.refreshMetadata(claims, metadata, new Date());
+    await measureDatabaseStage('auth.login.session.verify', () =>
+      this.assertActive(claims, ''),
+    );
+    if (!inserted) {
+      // A repeat sign-in can refresh activity but cannot revive a tombstone.
+      await measureDatabaseStage('auth.login.session.refresh', () =>
+        this.refreshMetadata(claims, metadata, new Date()),
+      );
+    }
   }
 
   async refreshMetadata(
@@ -254,28 +266,48 @@ export class AuthSessionStore {
         throw new UnauthorizedException('Please sign in again');
     }
   }
-  async touch(claims: SessionClaims, raw: string) {
+  async touch(claims: SessionClaims, raw: string, visible = false) {
     if (!claims.sid || !Number.isSafeInteger(claims.exp)) return null;
     const now = new Date();
     const idleTimeoutMs = this.getIdleTimeoutMs();
     const absoluteExpiresAt = new Date(claims.exp * 1000);
     const idleExpiresAt = this.computeIdleExpiresAt(claims.exp, now.getTime());
-    const { matchedCount } = await this.records.updateOne(
-      {
-        _id: this.key(claims, raw),
-        userId: claims.sub,
-        tokenVersion: claims.tokenVersion ?? 0,
-        revokedAt: null,
-        expiresAt: { $gt: now },
-        $or: [{ idleExpiresAt: null }, { idleExpiresAt: { $gt: now } }],
-      },
-      { $max: { lastActivityAt: now, idleExpiresAt } },
-    );
-    if (matchedCount === 0) return null;
+    const filter = {
+      _id: this.key(claims, raw),
+      userId: claims.sub,
+      tokenVersion: claims.tokenVersion ?? 0,
+      revokedAt: null,
+      expiresAt: { $gt: now },
+      $or: [{ idleExpiresAt: null }, { idleExpiresAt: { $gt: now } }],
+    };
+    const activity = { lastActivityAt: now, idleExpiresAt };
+    const result = visible
+      ? await this.records
+          .findOneAndUpdate(
+            filter,
+            { $max: { ...activity, lastVisibleAt: now } },
+            { returnDocument: 'before', projection: { lastVisibleAt: 1 } },
+          )
+          .lean()
+      : null;
+    if (visible) {
+      if (!result) return null;
+    } else {
+      const { matchedCount } = await this.records.updateOne(filter, {
+        $max: activity,
+      });
+      if (matchedCount === 0) return null;
+    }
     return {
       idleExpiresAt: idleExpiresAt.toISOString(),
       absoluteExpiresAt: absoluteExpiresAt.toISOString(),
       idleTimeoutSeconds: Math.floor(idleTimeoutMs / 1000),
+      ...(result
+        ? {
+            presenceRecordedAt: now.toISOString(),
+            becameVisible: this.wasOffline(result.lastVisibleAt, now),
+          }
+        : {}),
     };
   }
   async getSessionTiming(claims: SessionClaims, raw: string) {
@@ -324,12 +356,16 @@ export class AuthSessionStore {
         { returnDocument: 'before', projection: { lastVisibleAt: 1 } },
       )
       .lean();
-    return Boolean(
-      previous &&
-      (!previous.lastVisibleAt ||
-        now.getTime() - previous.lastVisibleAt.getTime() >= PRESENCE_WINDOW_MS),
+    return Boolean(previous && this.wasOffline(previous.lastVisibleAt, now));
+  }
+
+  private wasOffline(lastVisibleAt: Date | undefined, now: Date) {
+    return (
+      !lastVisibleAt ||
+      now.getTime() - lastVisibleAt.getTime() >= PRESENCE_WINDOW_MS
     );
   }
+
   async revoke(claims: SessionClaims, raw: string) {
     await this.records.updateOne(
       { _id: this.key(claims, raw) },
