@@ -256,7 +256,10 @@ describe('Durable quiz finalization', () => {
       answers: correct,
       clientId: nextClient,
     });
-    const closedOffline = { id: randomUUID(), kind: 'pagehide_offline' as const };
+    const closedOffline = {
+      id: randomUUID(),
+      kind: 'pagehide_offline' as const,
+    };
     await service.recordAttemptActivity(quiz, studentId, {
       attemptId,
       events: [offline, closedOffline],

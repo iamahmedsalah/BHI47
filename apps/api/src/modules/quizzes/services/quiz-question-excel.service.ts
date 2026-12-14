@@ -64,7 +64,6 @@ function addAttemptAnalysisSheet(
     pattern: 'solid',
     fgColor: { argb: 'FF0D9488' },
   };
-  sheet.autoFilter = 'A2:P2';
   for (const col of [4, 5, 6])
     sheet.getColumn(col).numFmt = 'yyyy-mm-dd hh:mm:ss';
 
@@ -139,6 +138,7 @@ function addAttemptAnalysisSheet(
       attempt.exitCount,
     ]);
   }
+  sheet.autoFilter = `A2:P${sheet.rowCount}`;
 }
 import { quizImageFormat } from './quiz-image.service';
 

@@ -1538,30 +1538,24 @@ describe('QuizzesService Unit Tests', () => {
       const studentId = new Types.ObjectId();
       const startedAt = new Date('2026-12-14T18:00:00Z');
       mockAttemptModel.find.mockReturnValue({
-        select: jest
-          .fn()
-          .mockReturnValue({
-            lean: jest
-              .fn()
-              .mockResolvedValue([
-                { studentId, startedAt, status: 'in_progress' },
-              ]),
-          }),
+        select: jest.fn().mockReturnValue({
+          lean: jest
+            .fn()
+            .mockResolvedValue([
+              { studentId, startedAt, status: 'in_progress' },
+            ]),
+        }),
       });
       mockStudentProfileModel.find.mockReturnValue({
-        select: jest
-          .fn()
-          .mockReturnValue({
-            lean: jest
-              .fn()
-              .mockResolvedValue([
-                {
-                  userId: studentId,
-                  studentCode: 'TEST01',
-                  fullName: 'Synthetic student',
-                },
-              ]),
-          }),
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue([
+            {
+              userId: studentId,
+              studentCode: 'TEST01',
+              fullName: 'Synthetic student',
+            },
+          ]),
+        }),
       });
       mockQuizModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(quizId),
