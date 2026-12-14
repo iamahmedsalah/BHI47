@@ -202,6 +202,75 @@ describe('Durable quiz finalization', () => {
     return { attempt, studentId: String(studentId) };
   }
 
+  it('keeps a separate activity record for the owner and deduplicates offline replays', async () => {
+    const studentId = String(await enroll());
+    const clientId = randomUUID();
+    const receivedAt = new Date();
+    const quiz = String(quizId);
+    const started = await service.startQuizAttempt(
+      quiz,
+      studentId,
+      clientId,
+      undefined,
+      2,
+      3200,
+      receivedAt,
+    );
+    const attemptId = String(started.attemptId);
+    const offline = { id: randomUUID(), kind: 'offline' as const };
+    const online = { id: randomUUID(), kind: 'online' as const };
+    const screenshot = { id: randomUUID(), kind: 'print_screen' as const };
+    await Promise.all([
+      service.recordAttemptActivity(quiz, studentId, {
+        attemptId,
+        events: [offline, screenshot],
+      }),
+      service.recordAttemptActivity(quiz, studentId, {
+        attemptId,
+        events: [offline, online],
+      }),
+      service.recordAttemptActivity(quiz, String(await enroll()), {
+        attemptId,
+        events: [{ id: randomUUID(), kind: 'hidden' }],
+      }),
+    ]);
+    let record = await attempts.findById(attemptId).lean();
+    expect(record?.instructionsOpenedAt?.getTime()).toBe(
+      receivedAt.getTime() - 3200,
+    );
+    expect(record?.activityEvents).toHaveLength(3);
+    expect(record?.activityEvents).toEqual(
+      expect.arrayContaining([offline, online, screenshot]),
+    );
+    expect(record).toMatchObject({
+      status: 'in_progress',
+      exitCount: 0,
+      activityReopens: 0,
+      draftAnswers: [],
+    });
+
+    await service.startQuizAttempt(quiz, studentId, clientId, undefined, 2);
+    const nextClient = randomUUID();
+    await service.startQuizAttempt(quiz, studentId, nextClient, undefined, 2);
+    await service.submitQuiz(quiz, studentId, {
+      answers: correct,
+      clientId: nextClient,
+    });
+    const closedOffline = { id: randomUUID(), kind: 'pagehide_offline' as const };
+    await service.recordAttemptActivity(quiz, studentId, {
+      attemptId,
+      events: [offline, closedOffline],
+    });
+    record = await attempts.findById(attemptId).lean();
+    expect(record).toMatchObject({
+      status: 'submitted',
+      exitCount: 0,
+      activityReopens: 1,
+    });
+    expect(record?.activityEvents).toHaveLength(4);
+    expect(record?.activityEvents).toContainEqual(closedOffline);
+  });
+
   it('returns an open V2 quiz to draft until a student starts, with an atomic race and a durable history lock', async () => {
     const actor: AuthenticatedUser = {
       _id: String(new Types.ObjectId()),

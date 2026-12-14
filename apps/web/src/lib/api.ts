@@ -99,7 +99,7 @@ function writeStoredCsrfToken(token: string | undefined) {
   }
 }
 
-function readCsrfToken(): string | undefined {
+export function readCsrfToken(): string | undefined {
   const cookieToken = readCookie('csrf_token');
   if (cookieToken) {
     const decodedToken = decodeURIComponent(cookieToken);

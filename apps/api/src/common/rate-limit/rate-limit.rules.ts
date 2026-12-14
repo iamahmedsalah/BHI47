@@ -274,6 +274,15 @@ export const rateLimitRules: RateLimitRule[] = [
     message: 'Too many realtime requests. Please wait a moment.',
   },
   {
+    name: 'quiz-activity',
+    scope: 'authenticated',
+    methods: ['POST'],
+    pattern: /^\/api\/students\/me\/quizzes\/[^/]+\/activity$/,
+    windowMs: minute,
+    max: 20,
+    message: 'Too many quiz activity reports.',
+  },
+  {
     name: 'quiz-draft',
     scope: 'authenticated',
     methods: ['POST'],

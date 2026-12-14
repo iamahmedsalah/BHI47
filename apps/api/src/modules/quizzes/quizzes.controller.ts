@@ -3,6 +3,8 @@ import {
   Get,
   Header,
   Headers,
+  HttpCode,
+  HttpStatus,
   Post,
   Patch,
   Delete,
@@ -36,7 +38,9 @@ import {
   SubmitQuizDto,
   SaveQuizDraftDto,
   ExitQuizAttemptDto,
+  RecordQuizActivityDto,
   QuizAttemptClientDto,
+  QuizInstructionsTimingDto,
   StartQuizAttemptDto,
   DeleteQuizDto,
 } from './dto/quiz.dto';
@@ -122,6 +126,7 @@ export class QuizzesController {
     @CurrentUser('_id') studentUserId: string,
     @Body() dto: StartQuizAttemptDto,
     @Headers('user-agent') userAgent?: string,
+    @Query() timing?: QuizInstructionsTimingDto,
   ) {
     return this.quizzesService.startQuizAttempt(
       quizId,
@@ -129,7 +134,20 @@ export class QuizzesController {
       dto?.clientId,
       userAgent,
       dto?.attemptProtocol,
+      timing?.instructionsElapsedMs,
+      getRequestQueryContext()?.request.receivedAt,
     );
+  }
+
+  @Post('students/me/quizzes/:id/activity')
+  @Roles('student')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async recordActivity(
+    @Param('id') quizId: string,
+    @CurrentUser('_id') studentUserId: string,
+    @Body() dto: RecordQuizActivityDto,
+  ) {
+    await this.quizzesService.recordAttemptActivity(quizId, studentUserId, dto);
   }
 
   @Get('students/me/quizzes/:id/attempt-status')

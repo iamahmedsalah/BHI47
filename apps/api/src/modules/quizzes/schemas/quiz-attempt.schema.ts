@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
 import type { QuizQuestion } from './quiz.schema';
+import {
+  QUIZ_ACTIVITY_KINDS,
+  type QuizActivityEvent,
+} from '@student-portal/shared';
 
 export type QuizAttemptDocument = QuizAttempt & Document;
 
@@ -31,6 +35,15 @@ export class QuizFinalization {
   receivedAt!: Date;
 }
 
+@Schema({ _id: false })
+class QuizAttemptActivity implements QuizActivityEvent {
+  @Prop({ type: String, required: true })
+  id!: string;
+
+  @Prop({ type: String, enum: QUIZ_ACTIVITY_KINDS, required: true })
+  kind!: QuizActivityEvent['kind'];
+}
+
 @Schema({
   collection: 'quiz_attempts',
   timestamps: true,
@@ -50,6 +63,18 @@ export class QuizAttempt {
 
   @Prop({ type: Date, required: true })
   startedAt!: Date;
+
+  @Prop({ type: Date })
+  instructionsOpenedAt?: Date;
+
+  @Prop({ type: Number })
+  activityReopens?: number;
+
+  @Prop({
+    type: [SchemaFactory.createForClass(QuizAttemptActivity)],
+    default: undefined,
+  })
+  activityEvents?: QuizActivityEvent[];
 
   @Prop({ type: Date, required: true })
   expiresAt!: Date;

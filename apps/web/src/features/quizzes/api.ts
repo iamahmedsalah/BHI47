@@ -1,6 +1,6 @@
-import api from '@/lib/api';
+import api, { apiBaseUrl, readCsrfToken } from '@/lib/api';
 import type { ApiEnvelope } from '@/lib/api';
-import type { QuizImageMimeType, QuizQuestionMarkDefaults, QuizReleaseMode } from '@student-portal/shared';
+import type { QuizActivityEvent, QuizImageMimeType, QuizQuestionMarkDefaults, QuizReleaseMode } from '@student-portal/shared';
 import {
   downloadFileBlob,
   EXCEL_MIME_TYPE,
@@ -376,12 +376,32 @@ export async function getQuizForTaking(quizId: string) {
   return res.data;
 }
 
-export async function startQuizAttempt(quizId: string, clientId: string) {
+export async function startQuizAttempt(quizId: string, clientId: string, instructionsElapsedMs?: number) {
   const res = await api.post<StartQuizAttemptResponse>(
     `/students/me/quizzes/${quizId}/start`,
     { clientId, attemptProtocol: 2 },
+    { params: { instructionsElapsedMs } },
   );
   return { ...res.data, receivedAt: performance.now() };
+}
+
+export async function sendQuizActivity(
+  quizId: string,
+  attemptId: string,
+  events: QuizActivityEvent[],
+  keepalive: boolean,
+) {
+  const csrfToken = readCsrfToken();
+  if (!csrfToken) return false;
+  const response = await fetch(`${apiBaseUrl}/students/me/quizzes/${quizId}/activity`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'content-type': 'application/json', 'x-csrf-token': csrfToken },
+    body: JSON.stringify({ attemptId, events }),
+    keepalive,
+    signal: keepalive ? undefined : AbortSignal.timeout(10_000),
+  });
+  return response.ok;
 }
 
 export async function getQuizAttemptStatus(quizId: string, clientId: string, signal?: AbortSignal) {

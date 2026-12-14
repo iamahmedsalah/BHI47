@@ -27,6 +27,9 @@ import {
 } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { getStudentQuizzesWithTiming, startQuizAttempt, getQuizAttemptStatus, saveQuizDraft, recordQuizExit, submitQuiz, getMyQuizSubmission, getQuizReview, studentImagePath, type StudentQuizViewItem, type SubmitQuizResult, type TakeQuizResponse, type QuizAttemptDevice } from '@/features/quizzes/api';
+import { useQuizActivity, useQuizActivityRecovery } from '@/features/quizzes/use-quiz-activity';
+import { useAuth } from '@/providers/auth-provider';
+import { QUIZ_INSTRUCTIONS_MAX_ELAPSED_MS } from '@student-portal/shared';
 
 /* ─── Existing Excel Uploaded Grades Interfaces ─────────── */
 interface QuizEntry {
@@ -52,7 +55,9 @@ interface CourseQuiz {
 
 /* ─── Quiz Taking Modal ─────────────────────────────────── */
 interface TakeQuizModalProps {
+  studentId?: string;
   quizId: string | null;
+  instructionsElapsedMs?: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isAr: boolean;
@@ -312,7 +317,9 @@ const QuizTimerBadge = React.memo(function QuizTimerBadge({
 });
 
 function TakeQuizModal({
+  studentId,
   quizId,
+  instructionsElapsedMs,
   open,
   onOpenChange,
   isAr,
@@ -331,7 +338,7 @@ function TakeQuizModal({
 
   const attemptQuery = useQuery({
     queryKey: ['start-quiz-attempt', quizId, clientId],
-    queryFn: () => startQuizAttempt(quizId!, clientId),
+    queryFn: () => startQuizAttempt(quizId!, clientId, instructionsElapsedMs),
     enabled: Boolean(quizId && open && !submissionResult),
     refetchOnWindowFocus: false,
     refetchOnMount: false,
@@ -386,6 +393,9 @@ function TakeQuizModal({
   const awaitingReceipt = status?.state === 'finalizing' ||
     status?.attemptStatus === 'submitted' || status?.attemptStatus === 'terminated_by_exit';
   const moved = hasMoved || status?.state === 'moved';
+  const recordDialogClose = useQuizActivity(studentId, quizId, attemptData?.attemptId, Boolean(
+    open && !submissionResult && !terminatedByExit && !moved && !timeExpired && !awaitingReceipt,
+  ));
   const movedDevice = quizDevices[status?.activeDevice ?? 'unknown'];
   const MovedDeviceIcon = movedDevice.icon;
   const previousDevice = attemptData?.previousDevice ? quizDevices[attemptData.previousDevice] : undefined;
@@ -781,6 +791,7 @@ function TakeQuizModal({
       setSubmissionResult(null);
       setTerminatedByExit(false);
       setSelectedAnswers({});
+      recordDialogClose();
       onOpenChange(false);
       onSubmitted();
       return;
@@ -1747,6 +1758,7 @@ function canOpenQuiz(quiz: StudentQuizViewItem) {
 }
 
 export default function StudentQuizzesPage() {
+  const { user } = useAuth();
   const t = useTranslations('studentPortal');
   const tCommon = useTranslations('common');
   const locale = useLocale();
@@ -1757,7 +1769,10 @@ export default function StudentQuizzesPage() {
   const [activeTab, setActiveTab] = useState<'online' | 'history'>('online');
   const [expandedCourses, setExpandedCourses] = useState<Record<string, boolean>>({});
   const [takingQuizId, setTakingQuizId] = useState<string | null>(null);
+  useQuizActivityRecovery(user?._id, Boolean(takingQuizId));
   const [confirmStartQuiz, setConfirmStartQuiz] = useState<StudentQuizViewItem | null>(null);
+  const instructionsOpenedAt = React.useRef(new Map<string, number>());
+  const [instructionsElapsedMs, setInstructionsElapsedMs] = useState<number | undefined>();
   const [reviewQuizId, setReviewQuizId] = useState<string | null>(null);
   const [resultModalQuizId, setResultModalQuizId] = useState<string | null>(null);
   const tRelease = useTranslations('quizRelease');
@@ -2197,7 +2212,12 @@ export default function StudentQuizzesPage() {
                           </>
                         ) : canTake ? (
                           <Button
-                            onClick={() => setConfirmStartQuiz(quiz)}
+                            onClick={() => {
+                              if (!instructionsOpenedAt.current.has(quiz._id)) {
+                                instructionsOpenedAt.current.set(quiz._id, performance.now());
+                              }
+                              setConfirmStartQuiz(quiz);
+                            }}
                             className={`w-full font-bold text-white rounded-squircle gap-2 shadow-lg ${
                               isInProgress
                                 ? 'bg-cyan-600 hover:bg-cyan-500 shadow-cyan-600/20'
@@ -2579,6 +2599,9 @@ export default function StudentQuizzesPage() {
         onOpenChange={(op) => !op && setConfirmStartQuiz(null)}
         onConfirmStart={() => {
           if (quizToStart) {
+            const openedAt = instructionsOpenedAt.current.get(quizToStart._id);
+            const elapsed = openedAt === undefined ? undefined : Math.round(performance.now() - openedAt);
+            setInstructionsElapsedMs(elapsed !== undefined && elapsed <= QUIZ_INSTRUCTIONS_MAX_ELAPSED_MS ? elapsed : undefined);
             queryClient.removeQueries({
               queryKey: ['start-quiz-attempt', quizToStart._id],
             });
@@ -2593,7 +2616,9 @@ export default function StudentQuizzesPage() {
       {takingQuizId && (
         <TakeQuizModal
           key={takingQuizId}
+          studentId={user?._id}
           quizId={takingQuizId}
+          instructionsElapsedMs={instructionsElapsedMs}
           open={Boolean(takingQuizId)}
           onOpenChange={(open) => {
             if (!open) {

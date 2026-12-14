@@ -46,6 +46,7 @@ import {
   SubmitQuizDto,
   SaveQuizDraftDto,
   ExitQuizAttemptDto,
+  RecordQuizActivityDto,
 } from './dto/quiz.dto';
 import {
   buildPaginationOptions,
@@ -57,6 +58,8 @@ import {
   formatStaffDisplayName,
   isQuizQuestionMark,
   PERMISSIONS,
+  QUIZ_ACTIVITY_MAX_EVENTS,
+  QUIZ_ACTIVITY_REPLAY_MS,
   QUIZ_MARKS_ERROR,
   type QuizReleaseMode,
   type StaffDisplayLike,
@@ -64,7 +67,10 @@ import {
 import { User } from '../users/schemas/user.schema';
 import type { AuthenticatedUser } from '../auth/types/authenticated-request';
 import { NotificationsService } from '../notifications/notifications.service';
-import { QuizQuestionExcelService } from './services/quiz-question-excel.service';
+import {
+  QuizQuestionExcelService,
+  type QuizAttemptAnalysisRow,
+} from './services/quiz-question-excel.service';
 import {
   getQuizReleaseState,
   type QuizReleaseSettings,
@@ -1458,18 +1464,69 @@ export class QuizzesService {
   async exportQuizAnalysis(quizId: string, user: AuthenticatedUser) {
     const quiz = await this.findOne(quizId);
     const submissions = await this.getSubmissions(quizId, user);
-    if (quiz.presentationVersion !== 2)
-      return this.excelService.generateQuizAnalysisExcel(quiz, submissions);
+    const attempts = await this.attemptModel
+      .find({ quizId: quiz._id })
+      .select(
+        'studentId startedAt instructionsOpenedAt submittedAt status exitCount activityReopens activityEvents',
+      )
+      .lean();
+    const submittedByStudent = new Map(
+      submissions.map((submission) => [
+        String(submission.studentId),
+        submission,
+      ]),
+    );
+    const unfinishedStudentIds = attempts
+      .map(({ studentId }) => studentId)
+      .filter((studentId) => !submittedByStudent.has(String(studentId)));
+    const profiles = unfinishedStudentIds.length
+      ? await this.studentProfileModel
+          .find({ userId: { $in: unfinishedStudentIds } })
+          .select('userId studentCode fullNameAr fullNameEn fullName')
+          .lean()
+      : [];
+    const profilesByStudent = new Map(
+      profiles.map((profile) => [String(profile.userId), profile]),
+    );
+    const attemptRows: QuizAttemptAnalysisRow[] = attempts.map((attempt) => {
+      const studentId = String(attempt.studentId);
+      const submission = submittedByStudent.get(studentId);
+      submittedByStudent.delete(studentId);
+      const profile = profilesByStudent.get(studentId);
+      return {
+        ...attempt,
+        studentCode: submission?.studentCode ?? profile?.studentCode,
+        studentName:
+          submission?.studentNameAr ??
+          profile?.fullNameAr ??
+          submission?.studentNameEn ??
+          profile?.fullNameEn ??
+          profile?.fullName,
+        submittedAt: submission?.submittedAt ?? attempt.submittedAt,
+      };
+    });
+    for (const submission of submittedByStudent.values()) {
+      attemptRows.push({
+        studentCode: submission.studentCode,
+        studentName: submission.studentNameAr || submission.studentName,
+        startedAt: submission.startedAt,
+        submittedAt: submission.submittedAt,
+        status: 'submitted',
+      });
+    }
 
     return this.excelService.generateQuizAnalysisExcel(
       quiz,
       submissions,
-      await analyzeQuiz(
-        quiz.questions,
-        submissions,
-        await this.countEligibleStudents(quiz),
-        true,
-      ),
+      quiz.presentationVersion === 2
+        ? await analyzeQuiz(
+            quiz.questions,
+            submissions,
+            await this.countEligibleStudents(quiz),
+            true,
+          )
+        : undefined,
+      attemptRows,
     );
   }
 
@@ -1835,6 +1892,8 @@ export class QuizzesService {
     clientId?: string,
     userAgent?: string,
     attemptProtocol?: 2,
+    instructionsElapsedMs?: number,
+    receivedAt?: Date,
   ): Promise<{
     quiz: ReturnType<QuizzesService['sanitizeQuiz']>;
     attemptId: QuizAttemptDocument['_id'];
@@ -1991,7 +2050,12 @@ export class QuizzesService {
                 activeDevice: quizDevice(userAgent),
                 lastActiveAt: new Date(resumedAt),
               },
-              ...(handoff ? { $unset: { draftRevision: 1 } } : {}),
+              ...(handoff
+                ? {
+                    $unset: { draftRevision: 1 },
+                    $inc: { activityReopens: 1 },
+                  }
+                : {}),
             },
             { new: false },
           );
@@ -2089,6 +2153,16 @@ export class QuizzesService {
       courseId: quiz.courseId,
       studentId: studentUserObjectId,
       startedAt: new Date(startedAt),
+      ...(instructionsElapsedMs !== undefined
+        ? {
+            instructionsOpenedAt: new Date(
+              Math.min(receivedAt?.getTime() ?? startedAt, startedAt) -
+                instructionsElapsedMs,
+            ),
+            activityEvents: [],
+            activityReopens: 0,
+          }
+        : {}),
       expiresAt,
       status: 'in_progress',
       allowResume: quiz.allowResume !== false,
@@ -2134,6 +2208,8 @@ export class QuizzesService {
           clientId,
           userAgent,
           attemptProtocol,
+          instructionsElapsedMs,
+          receivedAt,
         );
       }
       throw error;
@@ -2289,9 +2365,69 @@ export class QuizzesService {
     return { success: true, savedAt: now };
   }
 
-  /**
-   * Record window exit, blur, or tab switch event during quiz attempt.
-   */
+  async recordAttemptActivity(
+    quizId: string,
+    studentId: string,
+    dto: RecordQuizActivityDto,
+  ) {
+    if (!Types.ObjectId.isValid(quizId)) return;
+    const recent = new Date(Date.now() - QUIZ_ACTIVITY_REPLAY_MS);
+    const incoming = [
+      ...new Map(
+        dto.events.map((event) => [
+          event.id.toLowerCase(),
+          { id: event.id.toLowerCase(), kind: event.kind },
+        ]),
+      ).values(),
+    ];
+    // Keep the earliest accepted entries. Retries and overlapping batches
+    // preserve the existing events and cannot add a duplicate ID.
+    await this.attemptModel.updateOne(
+      {
+        _id: new Types.ObjectId(dto.attemptId),
+        quizId: new Types.ObjectId(quizId),
+        studentId: new Types.ObjectId(studentId),
+        expiresAt: { $gte: recent },
+        $or: [
+          { submittedAt: { $exists: false } },
+          { submittedAt: { $gte: recent } },
+        ],
+      },
+      [
+        {
+          $set: {
+            activityEvents: {
+              $let: {
+                vars: { previous: { $ifNull: ['$activityEvents', []] } },
+                in: {
+                  $slice: [
+                    {
+                      $concatArrays: [
+                        '$$previous',
+                        {
+                          $filter: {
+                            input: { $literal: incoming },
+                            as: 'event',
+                            cond: {
+                              $not: [{ $in: ['$$event.id', '$$previous.id'] }],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                    QUIZ_ACTIVITY_MAX_EVENTS,
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ],
+      { updatePipeline: true, timestamps: false },
+    );
+  }
+
+  /** Record window exit, blur, or tab switch during a quiz attempt. */
   async recordExit(
     quizId: string,
     studentUserId: string,

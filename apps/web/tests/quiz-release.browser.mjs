@@ -32,6 +32,7 @@ let attemptCounts;
 let reportReads = 0;
 let analysisReads = 0;
 const submitRequests = [];
+const activityBatches = [];
 const bankFixtureId = '300000000000000000000001';
 const bankOtherId = '300000000000000000000002';
 const bankThirdId = '300000000000000000000003';
@@ -77,8 +78,8 @@ await fs.writeFile(path.join(output, 'auth.ts'), `export const useAuth=()=>({use
 await fs.writeFile(path.join(output, 'navigation.ts'), `export const useParams=()=>({locale:location.pathname.split('/')[1]});export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);const router={push:(url)=>location.assign(url),replace:(url)=>location.replace(url)};export const useRouter=()=>router;`);
 await fs.writeFile(path.join(output, 'api.ts'), `
   const call=async(method,url,body,config)=>{const multipart=body instanceof FormData;const response=await fetch(url,{method,signal:config?.signal,...(!multipart?{headers:{'content-type':'application/json'}}:{}),...(body?{body:multipart?body:JSON.stringify(body)}:{})});if(response.ok&&config?.responseType==='blob')return response.blob();const result=await response.json();if(!response.ok)throw {...result,statusCode:response.status};return result?.success===true&&result.timestamp&&'data' in result?result:{data:result,timestamp:new Date().toISOString()};};
-  export const getApiErrorMessage=(error,fallback)=>error.message||fallback;export const getApiErrorDetails=error=>error;export const apiBaseUrl='';
-  export default {get:(url,config)=>call('GET',url+(config?.params?'?'+new URLSearchParams(config.params):''),undefined,config),post:(url,body,config)=>{if(body instanceof FormData)config?.onUploadProgress?.({loaded:1,total:1});return call('POST',url,body,config);},patch:(url,body)=>call('PATCH',url,body),delete:url=>call('DELETE',url)};
+  export const getApiErrorMessage=(error,fallback)=>error.message||fallback;export const getApiErrorDetails=error=>error;export const apiBaseUrl='';export const readCsrfToken=()=> 'fixture-token';
+  export default {get:(url,config)=>call('GET',url+(config?.params?'?'+new URLSearchParams(config.params):''),undefined,config),post:(url,body,config)=>{if(body instanceof FormData)config?.onUploadProgress?.({loaded:1,total:1});return call('POST',url+(config?.params?'?'+new URLSearchParams(config.params):''),body,config);},patch:(url,body)=>call('PATCH',url,body),delete:url=>call('DELETE',url)};
 `);
 await fs.writeFile(path.join(output, 'entry.tsx'), `
   import React from 'react';import {createRoot} from 'react-dom/client';import {NextIntlClientProvider} from 'next-intl';
@@ -245,6 +246,14 @@ const server = http.createServer(async (req, res) => {
           ...(handoff ? { activeDevice: handoff.device, expiresAt: handoff.expiresAt } : {}),
           serverTime: new Date(now).toISOString(),
         })); return;
+      }
+      if (pathname === `/students/me/quizzes/${fixtureId}/activity`) {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        activityBatches.push(JSON.parse(Buffer.concat(chunks).toString()));
+        res.statusCode = 204;
+        res.end();
+        return;
       }
       if (studentImageAttempt && pathname === `/students/me/quizzes/${fixtureId}/take/images/q1`) {
         res.setHeader('Content-Type', 'image/png');
@@ -1335,28 +1344,51 @@ try {
     await phone.clock.install();
     await phone.goto(`${address}/en/dashboard/quizzes`);
     await phone.getByRole('button', { name: 'Start Quiz Now', exact: true }).tap();
-    await phone.getByRole('button', { name: 'I Understand & Start Quiz', exact: true }).tap();
+    const [startRequest] = await Promise.all([
+      phone.waitForRequest((request) => new URL(request.url()).pathname.endsWith('/start')),
+      phone.getByRole('button', { name: 'I Understand & Start Quiz', exact: true }).tap(),
+    ]);
+    assert.match(new URL(startRequest.url()).searchParams.get('instructionsElapsedMs') ?? '', /^\d+$/);
     await Promise.all([
       phone.waitForResponse((response) => response.url().endsWith('/save-draft')),
       phone.getByRole('button', { name: '5', exact: true }).tap(),
     ]);
     const initialStatusRequests = phoneStatusRequests;
     assert.ok(initialStatusRequests >= 1);
+    const initialActivityBatches = activityBatches.length;
     await phone.evaluate(() => {
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+      window.dispatchEvent(new Event('offline'));
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await phone.clock.fastForward(21_000);
     assert.equal(phoneStatusRequests, initialStatusRequests, 'hidden attempts do not poll');
+    assert.equal(activityBatches.length, initialActivityBatches, 'activity stays local while offline');
     await Promise.all([
       phone.waitForResponse((response) => new URL(response.url()).pathname.endsWith('/attempt-status')),
       phone.evaluate(() => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
         Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
         document.dispatchEvent(new Event('visibilitychange'));
         window.dispatchEvent(new Event('online'));
       }),
     ]);
     assert.equal(phoneStatusRequests, initialStatusRequests + 1, 'return and reconnect share one refresh');
+    const keys = await phone.context().newCDPSession(phone);
+    await keys.send('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'PrintScreen', code: 'PrintScreen', windowsVirtualKeyCode: 44,
+    });
+    await keys.detach();
+    await Promise.all([
+      phone.waitForResponse((response) => response.url().endsWith('/activity')),
+      phone.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))),
+    ]);
+    assert.equal(activityBatches.at(-1).attemptId, fixtureId);
+    const kinds = activityBatches.at(-1).events.map(({ kind }) => kind);
+    for (const signal of ['offline', 'hidden_offline', 'visible', 'online', 'print_screen']) {
+      assert.ok(kinds.includes(signal), `replays ${signal} as an analysis-only signal`);
+    }
     await laptop.clock.setFixedTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
     await laptop.goto(`${address}/en/dashboard/quizzes`);
     await laptop.getByRole('button', { name: 'Resume Quiz in Progress', exact: true }).click();
@@ -1382,6 +1414,30 @@ try {
   } finally {
     await Promise.all([phone.close(), laptop.close()]);
     handoff = undefined;
+  }
+  const recoveredActivity = await browser.newPage();
+  try {
+    const priorAttemptId = '123456789012345678901234';
+    const priorEventId = '10000000-0000-4000-8000-000000000001';
+    await recoveredActivity.addInitScript(({ quizId, attemptId, eventId }) => {
+      localStorage.setItem(
+        `quiz-activity:fixture-admin:${quizId}:${attemptId}:${eventId}`,
+        `${Date.now()}:pagehide_offline`,
+      );
+    }, { quizId: fixtureId, attemptId: priorAttemptId, eventId: priorEventId });
+    await recoveredActivity.clock.install();
+    await recoveredActivity.goto(`${address}/en/dashboard/quizzes`);
+    await recoveredActivity.getByRole('button', { name: /Active Online Quizzes/ }).waitFor();
+    await Promise.all([
+      recoveredActivity.waitForResponse((response) => response.url().endsWith('/activity')),
+      recoveredActivity.clock.fastForward(12_000),
+    ]);
+    assert.deepEqual(activityBatches.at(-1), {
+      attemptId: priorAttemptId,
+      events: [{ id: priorEventId, kind: 'pagehide_offline' }],
+    });
+  } finally {
+    await recoveredActivity.close();
   }
   reset();
   settings.allowResume = false;
@@ -1629,7 +1685,7 @@ try {
       success: true, timestamp: new Date().toISOString(), data: openAfterRefresh
         ? [{ ...settings, presentationVersion: 2, isOpen: true, isSubmitted: false, questionsCount: 1 }] : [],
     } }));
-    await lostAvailability.route(`**/students/me/quizzes/${fixtureId}/start`, (route) => {
+    await lostAvailability.route((url) => url.pathname === `/students/me/quizzes/${fixtureId}/start`, (route) => {
       openAfterRefresh = false;
       return route.fulfill({ status: 403, json: { code: 'QUIZ_UNAVAILABLE', message: 'Unavailable' } });
     });

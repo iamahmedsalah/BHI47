@@ -18,12 +18,17 @@ import {
   IsMongoId,
   MaxLength,
   ArrayMaxSize,
+  ArrayMinSize,
   IsUUID,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
   QUIZ_RELEASE_MODES,
   QUIZ_QUESTION_MARKS,
+  QUIZ_ACTIVITY_BATCH_SIZE,
+  QUIZ_ACTIVITY_KINDS,
+  QUIZ_INSTRUCTIONS_MAX_ELAPSED_MS,
+  type QuizActivityKind,
   type QuizQuestionMarkDefaults,
   type QuizReleaseMode,
 } from '@student-portal/shared';
@@ -425,6 +430,35 @@ export class StartQuizAttemptDto extends QuizAttemptClientDto {
   @IsOptional()
   @IsIn([2])
   attemptProtocol?: 2;
+}
+
+export class QuizInstructionsTimingDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(QUIZ_INSTRUCTIONS_MAX_ELAPSED_MS)
+  instructionsElapsedMs?: number;
+}
+
+class QuizActivityEventDto {
+  @IsUUID('4')
+  id!: string;
+
+  @IsIn(QUIZ_ACTIVITY_KINDS)
+  kind!: QuizActivityKind;
+}
+
+export class RecordQuizActivityDto {
+  @IsMongoId()
+  attemptId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(QUIZ_ACTIVITY_BATCH_SIZE)
+  @ValidateNested({ each: true })
+  @Type(() => QuizActivityEventDto)
+  events!: QuizActivityEventDto[];
 }
 
 class QuizAttemptAnswersDto extends QuizAttemptClientDto {

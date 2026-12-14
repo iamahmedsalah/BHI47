@@ -309,16 +309,49 @@ describe('Quiz Builder V2', () => {
         quiz,
         submissions,
         analytics,
+        [
+          {
+            studentCode: 'TEST01',
+            status: 'in_progress',
+            instructionsOpenedAt: new Date('2026-12-14T18:00:00.000Z'),
+            startedAt: new Date('2026-12-14T18:01:00.000Z'),
+            activityReopens: 2,
+            activityEvents: [
+              { id: 'hidden', kind: 'hidden_offline' },
+              { id: 'return', kind: 'visible' },
+              { id: 'key', kind: 'print_screen' },
+            ],
+          },
+          {
+            studentCode: 'LEGACY',
+            status: 'submitted',
+            submittedAt: new Date('2026-12-14T18:02:00.000Z'),
+          },
+        ],
       );
     const workbook = new ExcelJS.Workbook();
     await workbook.xlsx.load(
       buffer as unknown as Parameters<typeof workbook.xlsx.load>[0],
     );
-    expect(workbook.worksheets).toHaveLength(5);
+    expect(workbook.worksheets).toHaveLength(6);
     expect(workbook.worksheets[1].getCell('E2').value).toBe(0.25);
     expect(workbook.worksheets[1].getCell('E2').numFmt).toBe('0.00');
     expect(workbook.worksheets[1].getCell('G2').value).toBe(0.2);
     expect(workbook.worksheets[2].getCell('A3').value).toBe('=1+1');
+    const attempts = workbook.getWorksheet('تحليل المحاولات')!;
+    expect(attempts.getCell('A3').value).toBe('TEST01');
+    expect(attempts.getCell('D3').value).toEqual(
+      new Date('2026-12-14T20:00:00.000Z'),
+    );
+    expect(attempts.getCell('E3').value).toEqual(
+      new Date('2026-12-14T20:01:00.000Z'),
+    );
+    expect(attempts.getCell('F3').value).toBeNull();
+    expect(attempts.getCell('G3').value).toBe(2);
+    expect(attempts.getCell('H3').value).toBe(1);
+    expect(attempts.getCell('M3').value).toBe(1);
+    expect(attempts.getCell('O3').value).toBe(1);
+    expect(attempts.getCell('O4').value).toBeNull();
   });
 
   it('accepts quarter marks only on the versioned import and preserves original workbook row numbers', async () => {

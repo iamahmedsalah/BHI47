@@ -5,12 +5,141 @@ import { randomUUID } from 'node:crypto';
 import {
   isQuizQuestionMark,
   MAX_QUIZ_IMAGE_BYTES,
+  QUIZ_ACTIVITY_MAX_EVENTS,
   QUIZ_MARKS_ERROR,
+  type QuizActivityEvent,
   type QuizImageMimeType,
 } from '@student-portal/shared';
 import { QuizQuestion, QuestionType } from '../schemas/quiz.schema';
 import { questionValidationError } from '../quiz-question.policy';
 import type { QuizAnalytics } from '../quiz-analytics';
+import type { QuizAttemptStatus } from '../schemas/quiz-attempt.schema';
+
+export interface QuizAttemptAnalysisRow {
+  studentCode?: string;
+  studentName?: string;
+  instructionsOpenedAt?: Date;
+  startedAt?: Date;
+  submittedAt?: Date;
+  status: QuizAttemptStatus;
+  exitCount?: number;
+  activityReopens?: number;
+  activityEvents?: QuizActivityEvent[];
+}
+
+function addAttemptAnalysisSheet(
+  workbook: ExcelJS.Workbook,
+  attempts: QuizAttemptAnalysisRow[],
+) {
+  const sheet = workbook.addWorksheet('تحليل المحاولات', {
+    views: [{ rightToLeft: true, state: 'frozen', ySplit: 2 }],
+  });
+  const columns = [
+    ['كود الطالب', 18],
+    ['اسم الطالب', 34],
+    ['حالة المحاولة', 23],
+    ['دخول تعليمات الاختبار (تقديري)', 31],
+    ['وقت بدء المحاولة', 24],
+    ['وقت التسليم', 24],
+    ['إعادة فتح المحاولة', 21],
+    ['مرات اختفاء التبويب', 22],
+    ['العودة للتبويب', 21],
+    ['مغادرة الصفحة أو إغلاقها', 28],
+    ['انقطاعات الشبكة المبلّغ عنها', 33],
+    ['استعادة الشبكة', 20],
+    ['اختفاء التبويب أثناء الانقطاع', 32],
+    ['إغلاق أو تنقّل أثناء الانقطاع', 32],
+    ['ضغطات PrintScreen المرصودة', 34],
+    ['الخروج المسجل بقواعد الامتحان', 34],
+  ] as const;
+  sheet.columns = columns.map(([, width]) => ({ width }));
+  sheet.mergeCells('A1:P1');
+  sheet.getCell('A1').value =
+    'الأوقات بتوقيت القاهرة. الفراغ يعني غياب بيانات القياس. إشارات الشبكة والخروج لا تثبت سبب المغادرة. عمود PrintScreen يحصي ضغطات وصلت للمتصفح. علامة ≥ تعني بلوغ حد تسجيل الأحداث.';
+  sheet.getRow(1).height = 24;
+  const header = sheet.addRow(columns.map(([label]) => label));
+  header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  header.fill = {
+    type: 'pattern',
+    pattern: 'solid',
+    fgColor: { argb: 'FF0D9488' },
+  };
+  sheet.autoFilter = 'A2:P2';
+  for (const col of [4, 5, 6])
+    sheet.getColumn(col).numFmt = 'yyyy-mm-dd hh:mm:ss';
+
+  const cairoClock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  const excelDate = (date?: Date) => {
+    if (!date) return null;
+    const parts = Object.fromEntries(
+      cairoClock
+        .formatToParts(date)
+        .map(({ type, value }) => [type, Number(value)]),
+    );
+    return new Date(
+      Date.UTC(
+        parts.year,
+        parts.month - 1,
+        parts.day,
+        parts.hour,
+        parts.minute,
+        parts.second,
+      ),
+    );
+  };
+  const statusLabels: Record<QuizAttemptStatus, string> = {
+    in_progress: 'قيد المحاولة',
+    submitted: 'تم التسليم',
+    timed_out: 'انتهى الوقت',
+    terminated_by_exit: 'أُنهيت عند الخروج',
+  };
+  for (const attempt of attempts) {
+    const events = attempt.activityEvents;
+    const counts = new Map<QuizActivityEvent['kind'], number>();
+    for (const { kind } of events ?? [])
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    const count = (...kinds: QuizActivityEvent['kind'][]) => {
+      if (!events) return null;
+      const total = kinds.reduce(
+        (sum, kind) => sum + (counts.get(kind) ?? 0),
+        0,
+      );
+      return events.length >= QUIZ_ACTIVITY_MAX_EVENTS ? `≥ ${total}` : total;
+    };
+    sheet.addRow([
+      attempt.studentCode,
+      attempt.studentName,
+      statusLabels[attempt.status],
+      excelDate(attempt.instructionsOpenedAt),
+      excelDate(attempt.startedAt),
+      excelDate(attempt.submittedAt),
+      attempt.activityReopens,
+      count('hidden', 'hidden_offline'),
+      count('visible'),
+      count(
+        'pagehide',
+        'pagehide_offline',
+        'dialog_close',
+        'dialog_close_offline',
+      ),
+      count('offline'),
+      count('online'),
+      count('hidden_offline'),
+      count('pagehide_offline', 'dialog_close_offline'),
+      count('print_screen'),
+      attempt.exitCount,
+    ]);
+  }
+}
 import { quizImageFormat } from './quiz-image.service';
 
 const IMAGE_COLUMNS = [
@@ -674,6 +803,7 @@ export class QuizQuestionExcelService {
       submittedAt: Date;
     }>,
     analytics?: QuizAnalytics,
+    attempts?: QuizAttemptAnalysisRow[],
   ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'BH47A Student Portal';
@@ -1172,6 +1302,7 @@ export class QuizQuestionExcelService {
           ]);
       }
     }
+    if (attempts) addAttemptAnalysisSheet(workbook, attempts);
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
     const safeTitle = (quiz.title || 'quiz').replace(/[/\\?%*:|"<>]/g, '_');
     return {

@@ -1472,6 +1472,14 @@ describe('QuizzesService Unit Tests', () => {
   });
 
   describe('exportQuizAnalysis()', () => {
+    beforeEach(() => {
+      mockAttemptModel.find.mockReturnValue({
+        select: jest
+          .fn()
+          .mockReturnValue({ lean: jest.fn().mockResolvedValue([]) }),
+      });
+    });
+
     it('successfully exports analysis report when submissions exist (including Arabic title)', async () => {
       mockQuizModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(quizId),
@@ -1526,7 +1534,35 @@ describe('QuizzesService Unit Tests', () => {
       expect(mockExcelService.generateQuizAnalysisExcel).toHaveBeenCalled();
     });
 
-    it('successfully exports analysis report when no submissions exist (empty sheet)', async () => {
+    it('includes the enrolled student’s attempt even when no submissions exist', async () => {
+      const studentId = new Types.ObjectId();
+      const startedAt = new Date('2026-12-14T18:00:00Z');
+      mockAttemptModel.find.mockReturnValue({
+        select: jest
+          .fn()
+          .mockReturnValue({
+            lean: jest
+              .fn()
+              .mockResolvedValue([
+                { studentId, startedAt, status: 'in_progress' },
+              ]),
+          }),
+      });
+      mockStudentProfileModel.find.mockReturnValue({
+        select: jest
+          .fn()
+          .mockReturnValue({
+            lean: jest
+              .fn()
+              .mockResolvedValue([
+                {
+                  userId: studentId,
+                  studentCode: 'TEST01',
+                  fullName: 'Synthetic student',
+                },
+              ]),
+          }),
+      });
       mockQuizModel.findById.mockResolvedValue({
         _id: new Types.ObjectId(quizId),
         title: 'Empty Quiz',
@@ -1557,6 +1593,15 @@ describe('QuizzesService Unit Tests', () => {
       expect(mockExcelService.generateQuizAnalysisExcel).toHaveBeenCalledWith(
         expect.anything(),
         [],
+        undefined,
+        [
+          expect.objectContaining({
+            studentCode: 'TEST01',
+            studentName: 'Synthetic student',
+            startedAt,
+            status: 'in_progress',
+          }),
+        ],
       );
     });
   });
