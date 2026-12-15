@@ -14,6 +14,7 @@ import {
   collectDefaultMetrics,
 } from 'prom-client';
 import mongoose from 'mongoose';
+import { EXAM_STAGE_ROUTES } from '@student-portal/shared';
 import { ConnectionHolder } from '../../common/rate-limit/connection-holder';
 import { pingDatabase } from '../../database/database-ping';
 import { CacheService } from '../cache/cache.service';
@@ -35,6 +36,7 @@ import {
 /** Queries captured within this many seconds of boot are flagged as cold-start. */
 const COLD_START_WINDOW_SECONDS = 90;
 const MAX_LABEL_KEYS = 50;
+const examStageRoutes = new Set<string>(EXAM_STAGE_ROUTES);
 
 export interface DbQueryDetails {
   filter?: string;
@@ -676,6 +678,9 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
       status,
       seconds,
       outcome,
+      examStageRoutes.has(`${normalizedMethod} ${route}`)
+        ? context.stages
+        : undefined,
     );
     if (seconds >= 0.5) {
       this.recentSlowRequests.unshift({

@@ -1,10 +1,19 @@
 import {
+  EXAM_PERFORMANCE_ROUTES,
+  EXAM_STAGE_ROUTES,
+} from '@student-portal/shared';
+import {
   TRAFFIC_WINDOWS,
   HTTP_LATENCY_MAX_SECONDS,
   type TrafficWindow,
   type HttpTrafficWindow,
   type HttpOutcome,
 } from './http-traffic-window';
+
+const routeSelector = (routes: readonly string[]) =>
+  `route=~"${routes.map((route) => route.split(' ')[1]).join('|')}"`;
+const exam = routeSelector(Object.values(EXAM_PERFORMANCE_ROUTES));
+const examStages = routeSelector(EXAM_STAGE_ROUTES);
 
 export function trafficPromql(window: TrafficWindow, job?: string) {
   // Only server configuration chooses the scrape job; no arbitrary client PromQL.
@@ -15,6 +24,8 @@ export function trafficPromql(window: TrafficWindow, job?: string) {
     `student_portal_http_requests_total${selector(extra)}[${window}]`;
   const latency = `student_portal_http_request_duration_seconds_bucket${selector()}[${window}]`;
   const outcomes = `student_portal_http_outcomes_total${selector()}[${window}]`;
+  const examLatency = `student_portal_http_request_duration_seconds_bucket${selector(exam)}[${window}]`;
+  const examStageLatency = `student_portal_database_stage_duration_seconds_bucket${selector(examStages)}[${window}]`;
   const expressions: Record<string, string> = {
     // A rolling deployment may contain old bucket schemas. Compare window
     // coverage per series before aggregating incompatible histograms.
@@ -31,6 +42,10 @@ export function trafficPromql(window: TrafficWindow, job?: string) {
     routeCount: `sum by (method, route) (increase(${requests()}))`,
     routeErrors: `sum by (method, route) (increase(${requests('status_code=~"[45].."')}))`,
     routeP95: `1000 * histogram_quantile(0.95, sum by (method, route, le) (rate(${latency})))`,
+    examRouteP99: `1000 * histogram_quantile(0.99, sum by (method, route, le) (rate(${examLatency})))`,
+    examRouteStatus: `sum by (method, route, status_code) (increase(${requests(exam)}))`,
+    examStageCount: `sum by (method, route, stage) (increase(student_portal_database_stage_duration_seconds_count${selector(examStages)}[${window}]))`,
+    examStageP95: `1000 * histogram_quantile(0.95, sum by (method, route, stage, le) (rate(${examStageLatency})))`,
     statusCounts: `sum by (status_code) (increase(${requests()}))`,
     avgDbQueries: `sum(rate(student_portal_http_db_queries_sum${selector()}[${window}])) / sum(rate(student_portal_http_db_queries_count${selector()}[${window}]))`,
     p95DbQueries: `histogram_quantile(0.95, sum by (le) (rate(student_portal_http_db_queries_bucket${selector()}[${window}])))`,
@@ -53,6 +68,18 @@ export function trafficPromql(window: TrafficWindow, job?: string) {
 }
 
 type TrafficSummary = ReturnType<HttpTrafficWindow['summary']>;
+export interface PrometheusRouteTraffic {
+  route: string;
+  totalRequests: number;
+  p95LatencyMs: number | null;
+  p99LatencyMs: number | null;
+  statusCounts: Record<string, number>;
+  stages: TrafficSummary['routes'][number]['stages'];
+  errorCount: number;
+  latencyOverflowRequests: number;
+  latencyUpperBoundMs: number;
+  overTenSeconds: number;
+}
 interface PrometheusVector {
   metric: Record<string, string>;
   value: [number, string];
@@ -61,15 +88,7 @@ interface PrometheusVector {
 /** One bounded instant query for the selected window. Never exposes the Prometheus URL/token. */
 export async function prometheusTraffic(window: TrafficWindow): Promise<
   | (Omit<TrafficSummary, 'routes'> & {
-      routes: Array<{
-        route: string;
-        totalRequests: number;
-        p95LatencyMs: number | null;
-        errorCount: number;
-        latencyOverflowRequests: number;
-        latencyUpperBoundMs: number;
-        overTenSeconds: number;
-      }>;
+      routes: PrometheusRouteTraffic[];
       avgDbQueries: number | null;
       p95DbQueries: number | null;
       successfulP95LatencyMs: number | null;
@@ -106,18 +125,7 @@ export async function prometheusTraffic(window: TrafficWindow): Promise<
   const values: Record<string, number> = {};
   const statuses: Record<string, number> = {};
   const outcomes: Partial<Record<HttpOutcome, number>> = {};
-  const routes = new Map<
-    string,
-    {
-      route: string;
-      totalRequests: number;
-      p95LatencyMs: number | null;
-      errorCount: number;
-      latencyOverflowRequests: number;
-      latencyUpperBoundMs: number;
-      overTenSeconds: number;
-    }
-  >();
+  const routes = new Map<string, PrometheusRouteTraffic>();
   for (const row of body.data.result) {
     const value = Number(row.value?.[1]);
     if (!Number.isFinite(value)) continue;
@@ -132,6 +140,10 @@ export async function prometheusTraffic(window: TrafficWindow): Promise<
         'routeErrors',
         'routeOverflow',
         'routeOverTen',
+        'examRouteP99',
+        'examRouteStatus',
+        'examStageCount',
+        'examStageP95',
       ].includes(kind)
     ) {
       const key = `${row.metric.method} ${row.metric.route}`;
@@ -139,6 +151,9 @@ export async function prometheusTraffic(window: TrafficWindow): Promise<
         route: key,
         totalRequests: 0,
         p95LatencyMs: null,
+        p99LatencyMs: null,
+        statusCounts: {},
+        stages: [],
         errorCount: 0,
         latencyOverflowRequests: 0,
         latencyUpperBoundMs: HTTP_LATENCY_MAX_SECONDS * 1000,
@@ -146,6 +161,18 @@ export async function prometheusTraffic(window: TrafficWindow): Promise<
       };
       if (kind === 'routeCount') route.totalRequests = value;
       if (kind === 'routeP95') route.p95LatencyMs = value;
+      if (kind === 'examRouteP99') route.p99LatencyMs = value;
+      if (kind === 'examRouteStatus')
+        route.statusCounts[row.metric.status_code] = value;
+      if (kind === 'examStageCount' || kind === 'examStageP95') {
+        let stage = route.stages.find(({ name }) => name === row.metric.stage);
+        if (!stage) {
+          stage = { name: row.metric.stage, count: 0, p95LatencyMs: null };
+          route.stages.push(stage);
+        }
+        if (kind === 'examStageCount') stage.count = value;
+        else stage.p95LatencyMs = value;
+      }
       if (kind === 'routeErrors') route.errorCount = value;
       if (kind === 'routeOverflow')
         route.latencyOverflowRequests = Math.max(0, value);
@@ -170,6 +197,8 @@ export async function prometheusTraffic(window: TrafficWindow): Promise<
   for (const route of routes.values()) {
     if (route.latencyOverflowRequests > route.totalRequests * 0.05)
       route.p95LatencyMs = null;
+    if (route.latencyOverflowRequests > route.totalRequests * 0.01)
+      route.p99LatencyMs = null;
   }
   const group = (prefix: string) =>
     Object.entries(statuses).reduce(

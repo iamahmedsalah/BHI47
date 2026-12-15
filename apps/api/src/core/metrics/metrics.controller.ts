@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
   Query,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { OptionalAuth } from '../../modules/auth/decorators/public.decorator';
@@ -17,12 +18,14 @@ import { MetricsService } from './metrics.service';
 import { UsersService } from '../../modules/users/users.service';
 import type { AuthenticatedRequest } from '../../modules/auth/types/authenticated-request';
 import { TRAFFIC_WINDOWS, type TrafficWindow } from './http-traffic-window';
+import { QueueService } from '../queues/queue.service';
 
 @Controller()
 export class MetricsController {
   constructor(
     private readonly metricsService: MetricsService,
     private readonly usersService: UsersService,
+    @Optional() private readonly queueService?: QueueService,
   ) {}
 
   /**
@@ -78,13 +81,14 @@ export class MetricsController {
   async getSummary(@Query('window') window = '5m') {
     if (!Object.hasOwn(TRAFFIC_WINDOWS, window))
       throw new BadRequestException('Unsupported metrics window');
-    const summary = await this.metricsService.getSummary(
-      window as TrafficWindow,
-    );
-    const currentlyLockedAccounts =
-      await this.usersService.countLockedAccounts();
+    const [summary, currentlyLockedAccounts, quizQueue] = await Promise.all([
+      this.metricsService.getSummary(window as TrafficWindow),
+      this.usersService.countLockedAccounts(),
+      this.queueService?.getQuizBacklog(),
+    ]);
     return {
       ...summary,
+      quizQueue,
       security: {
         ...summary.security,
         currentlyLockedAccounts,

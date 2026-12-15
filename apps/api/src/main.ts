@@ -27,6 +27,7 @@ import { NotificationsService } from './modules/notifications/notifications.serv
 import { QueueService } from './core/queues/queue.service';
 import { MetricsService } from './core/metrics/metrics.service';
 import { createHttpMetricsMiddleware } from './core/metrics/http-metrics.middleware';
+import { loadStagingObserve } from './core/metrics/observe-staging';
 import mongoose from 'mongoose';
 import { ConnectionHolder } from './common/rate-limit/connection-holder';
 
@@ -92,9 +93,14 @@ function printStartupBanner(params: {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    bufferLogs: true,
-  });
+  const observation = await loadStagingObserve(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(
+    observation?.module ?? AppModule,
+    {
+      bufferLogs: true,
+      ...(observation ? { instrument: observation.instrument } : {}),
+    },
+  );
   const configService = app.get(ConfigService);
   const logger = app.get(AppLoggerService);
   const rateLimiterService = app.get(RateLimiterService);

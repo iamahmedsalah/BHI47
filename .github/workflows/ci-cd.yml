@@ -172,6 +172,9 @@ jobs:
       - name: Verify production canonical-domain routing
         run: node apps/web/tests/canonical-redirect.production.mjs
 
+      - name: Verify exam monitoring scope and privacy
+        run: node --test apps/web/tests/exam-observe.test.mjs
+
       - name: Install Chromium for passkey acceptance
         run: pnpm --filter @student-portal/api exec playwright install --with-deps chromium
 

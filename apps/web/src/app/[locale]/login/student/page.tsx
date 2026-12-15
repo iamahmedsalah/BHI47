@@ -1,4 +1,6 @@
 "use client";
+
+import { beginExamSpan } from "@/features/observability/exam-observe";
 import { PasskeyLoginButton } from '@/components/auth/passkey-login-button';
 
 import React, { useState, useEffect, useRef, Suspense } from "react";
@@ -348,6 +350,7 @@ function StudentLoginContent() {
     }
 
     setLoading(true);
+    const endLoginSpan = beginExamSpan("student.login");
     try {
       await login(
         "student",
@@ -357,6 +360,7 @@ function StudentLoginContent() {
         },
         { returnUrl },
       );
+      endLoginSpan?.("ready");
       // Reset lockout and attempts on successful login
       resetLockout();
       try {
@@ -367,6 +371,7 @@ function StudentLoginContent() {
         localStorage.removeItem("banExpiresAt");
       } catch {}
     } catch (err: unknown) {
+      endLoginSpan?.("rejected");
       const errorData = err as StudentLoginError;
       const isLockedResponse =
         Boolean(errorData?.locked) ||

@@ -16,13 +16,14 @@ if (
 ) throw new Error("Use the isolated staging API base, ending in /api.");
 
 const quiz = PERF_SCENARIO === "quiz";
+const login = PERF_SCENARIO === "login";
 const baseline = process.env.PERF_BASELINE === "1";
-if (!quiz && PERF_SCENARIO !== "results") throw new Error("Choose quiz or results.");
-const expected = quiz ? [1500] : [5000, 6000];
+if (!quiz && !login && PERF_SCENARIO !== "results") throw new Error("Choose login, quiz or results.");
+const expected = login ? [50, 1500] : quiz ? [1500] : [5000, 6000];
 const count = Number(process.env.PERF_STUDENTS ?? expected[0]);
-const windowSeconds = Number(process.env.PERF_BURST_SECONDS ?? (quiz ? 30 : 5));
+const windowSeconds = Number(process.env.PERF_BURST_SECONDS ?? (quiz || login ? 30 : 5));
 if (!expected.includes(count) || ![5, 30].includes(windowSeconds)) {
-  throw new Error("Choose 1500 quiz students or 5000/6000 results students and a 5s or 30s burst.");
+  throw new Error("Choose 50/1500 login accounts, 1500 quiz students, or 5000/6000 results students, and a 5s or 30s burst.");
 }
 const fixture = JSON.parse(await readFile(PERF_FIXTURE, "utf8"));
 if (fixture.kind !== "synthetic-student-sessions" || fixture.origin !== base.origin) {
@@ -31,14 +32,20 @@ if (fixture.kind !== "synthetic-student-sessions" || fixture.origin !== base.ori
 const students = fixture.students?.slice(0, count);
 if (
   students?.length !== count ||
-  students.some((student) =>
-    typeof student.id !== "string" || !student.id ||
-    typeof student.cookie !== "string" || !student.cookie ||
-    (quiz ? !student.csrfToken : !student.resultKey && !student.blockedReason)
-  ) ||
-  new Set(students.map(({ id }) => id)).size !== count ||
+  students.some((student) => typeof student.id !== "string" || !student.id) ||
+  new Set(students.map(({ id }) => id)).size !== count
+) throw new Error("Supply a distinct synthetic account per student.");
+if (login) {
+  if (students.some(({ coldLogin }) => typeof coldLogin?.studentCode !== "string" || !coldLogin.studentCode ||
+      typeof coldLogin.password !== "string" || !coldLogin.password) ||
+      new Set(students.map(({ coldLogin }) => coldLogin.studentCode)).size !== count) {
+    throw new Error("Each synthetic login account needs its own student code and password.");
+  }
+} else if (
+  students.some(({ cookie, csrfToken, resultKey, blockedReason }) =>
+    typeof cookie !== "string" || !cookie || (quiz ? !csrfToken : !resultKey && !blockedReason)) ||
   new Set(students.map(({ cookie }) => cookie)).size !== count
-) throw new Error("Supply a distinct synthetic account and authenticated session per student.");
+) throw new Error("Supply a distinct authenticated session per student.");
 
 const root = base.href.replace(/\/$/, "");
 async function request(student, path, body, signal) {
@@ -98,7 +105,17 @@ async function phase(label, entries, spanMs, run) {
 }
 
 const burst = windowSeconds * 1000;
-if (!quiz) {
+if (login) {
+  await phase("student-login", students, burst, async (student) => {
+    const { studentCode, password } = student.coldLogin;
+    const { status, data, cookies } = await request({}, "/auth/student/login", { studentCode, password });
+    return {
+      status,
+      ok: status === 200 && String(data?.user?._id) === student.id &&
+        cookies.some((cookie) => cookie.startsWith("access_token=")),
+    };
+  });
+} else if (!quiz) {
   const published = students.filter(({ blockedReason }) => !blockedReason);
   const blocked = students.filter(({ blockedReason }) => blockedReason);
   const resultIds = published.flatMap(({ resultKey, resultKeys }) => [...new Set([resultKey, ...(resultKeys ?? [])])]);

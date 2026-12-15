@@ -17,6 +17,12 @@ const CONCURRENCY = {
 } as const;
 type QueueName = keyof typeof CONCURRENCY;
 
+export interface QueueBacklog {
+  counts: Record<string, number>;
+  oldestWaitingMs: number;
+  capturedAt: string;
+}
+
 export class QueueUnavailableError extends Error {
   constructor(
     readonly outcome: 'unavailable' | 'unconfirmed',
@@ -33,6 +39,10 @@ export class QueueService implements OnApplicationShutdown {
   private readonly queues = new Map<QueueName, Queue>();
   private readonly workers = new Map<QueueName, Worker>();
   private readonly events = new Map<string, number>();
+  private quizBacklogCache?: {
+    expiresAt: number;
+    result: Promise<QueueBacklog | null>;
+  };
 
   constructor(@Optional() private readonly metrics?: MetricsService) {}
 
@@ -139,27 +149,48 @@ export class QueueService implements OnApplicationShutdown {
   async workerSnapshot() {
     return Promise.all(
       [...this.workers].map(async ([name, worker]) => {
-        const queue = this.getQueue(name);
-        const [counts, oldest, client] = await this.withDeadline(() =>
-          Promise.all([
-            queue.getJobCounts('wait', 'active', 'delayed', 'failed'),
-            queue.getJobs('wait', 0, 0, true),
-            worker.getBackend().client,
-          ]),
-        );
+        const [backlog, client] = await Promise.all([
+          this.readBacklog(name),
+          this.withDeadline(() => worker.getBackend().client),
+        ]);
         return {
           name,
           ready: worker.isRunning() && client.status === 'ready',
-          counts,
-          oldestWaitingMs: oldest[0]
-            ? Math.max(
-                0,
-                Date.now() - oldest[0].timestamp - (oldest[0].delay ?? 0),
-              )
-            : 0,
+          counts: backlog.counts,
+          oldestWaitingMs: backlog.oldestWaitingMs,
         };
       }),
     );
+  }
+
+  getQuizBacklog() {
+    if (!this.connection) return Promise.resolve(null);
+    const now = Date.now();
+    if (!this.quizBacklogCache || this.quizBacklogCache.expiresAt <= now) {
+      this.quizBacklogCache = {
+        expiresAt: now + 30_000,
+        result: this.readBacklog('quiz-queue').catch(() => null),
+      };
+    }
+    return this.quizBacklogCache.result;
+  }
+
+  private async readBacklog(name: QueueName): Promise<QueueBacklog> {
+    const queue = this.getQueue(name);
+    const [counts, oldest] = await this.withDeadline(() =>
+      Promise.all([
+        queue.getJobCounts('wait', 'active', 'delayed', 'failed'),
+        queue.getJobs('wait', 0, 0, true),
+      ]),
+    );
+    const now = Date.now();
+    return {
+      counts,
+      oldestWaitingMs: oldest[0]
+        ? Math.max(0, now - oldest[0].timestamp - (oldest[0].delay ?? 0))
+        : 0,
+      capturedAt: new Date(now).toISOString(),
+    };
   }
 
   eventCounts() {

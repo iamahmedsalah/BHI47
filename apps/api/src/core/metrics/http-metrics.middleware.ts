@@ -13,6 +13,7 @@ const TIMED_ROUTES = new Set([
   '/api/students/me/results-page',
   '/api/students/me/results-window',
   '/api/students/me/quizzes/:id/submit',
+  '/api/students/me/quizzes/:id/start',
   '/api/students/me/syllabi',
   '/api/auth/heartbeat',
   '/api/auth/student/login',

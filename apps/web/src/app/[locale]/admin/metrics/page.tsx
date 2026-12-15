@@ -26,6 +26,7 @@ import {
 } from '@/features/metrics/api';
 import { LockedAccountsModal } from './locked-accounts-modal';
 import { HttpTrafficCard, HttpTrafficDiagnostics } from '@/features/metrics/http-traffic';
+import { ExamPerformance } from '@/features/metrics/exam-performance';
 import { DriverDiagnosticsPanel } from '@/features/metrics/driver-diagnostics';
 import { UnifiedPerformanceTables } from '@/features/metrics/unified-tables';
 import type { TrafficWindow } from '@/features/metrics/api';
@@ -367,6 +368,8 @@ export default function AdminMetricsPage() {
               </Card>
             </motion.div>
           </div>
+
+          <ExamPerformance data={data} isAr={isAr} />
 
           {/* ─── ROW 2: Security & Academic Telemetry ─── */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

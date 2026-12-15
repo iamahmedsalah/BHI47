@@ -1,0 +1,15 @@
+services:
+  api:
+    environment:
+      PORTAL_OBSERVE_ORIGIN: ${PORTAL_OBSERVE_ORIGIN:?Set the isolated staging origin}
+      PORTAL_OBSERVE_RELEASE: ${PORTAL_OBSERVE_RELEASE:?Set the staging build SHA}
+      PORTAL_OBSERVE_TRACE_SAMPLE_RATE: ${PORTAL_OBSERVE_TRACE_SAMPLE_RATE:-1}
+      OBSERVE_APP_KEY: ${OBSERVE_APP_KEY:?Set the staging API key}
+      OBSERVE_APP_SECRET: ${OBSERVE_APP_SECRET:?Set the staging API secret}
+  web:
+    build:
+      args:
+        NEXT_PUBLIC_PORTAL_OBSERVE_ORIGIN: ${PORTAL_OBSERVE_ORIGIN:?Set the isolated staging origin}
+        NEXT_PUBLIC_PORTAL_OBSERVE_KEY: ${NEXT_PUBLIC_PORTAL_OBSERVE_KEY:?Set the staging browser public key}
+        NEXT_PUBLIC_PORTAL_OBSERVE_RELEASE: ${PORTAL_OBSERVE_RELEASE:?Set the staging build SHA}
+        NEXT_PUBLIC_PORTAL_OBSERVE_SAMPLE_RATE: ${NEXT_PUBLIC_PORTAL_OBSERVE_SAMPLE_RATE:-1}

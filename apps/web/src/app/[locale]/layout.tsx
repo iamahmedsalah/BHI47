@@ -1,3 +1,4 @@
+import { ExamObserveRoutes } from '@/features/observability/exam-observe-routes';
 import type { Metadata } from 'next';
 import { NextIntlClientProvider, hasLocale } from 'next-intl';
 import { notFound } from 'next/navigation';
@@ -144,6 +145,7 @@ export default async function LocaleLayout({
         />
       </head>
       <body className={`min-h-screen ${fontClass}`}>
+        <ExamObserveRoutes />
         <NextIntlClientProvider locale={locale} messages={sharedMessages}>
           <AppQueryProvider>
             {process.env.NODE_ENV !== 'production' && <ConsoleBanner />}

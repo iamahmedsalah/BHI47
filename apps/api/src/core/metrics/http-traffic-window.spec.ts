@@ -1,6 +1,35 @@
 import { HttpTrafficWindow, classifyHttpOutcome } from './http-traffic-window';
 
 describe('window traffic semantics', () => {
+  it('aggregates per-route stage timings and outcomes in the selected window', () => {
+    let now = 0;
+    const traffic = new HttpTrafficWindow(() => now);
+    const login = '/api/auth/student/login';
+    const stage = (durationSeconds: number) =>
+      new Map([['auth.login.password.compare', { durationSeconds }]]);
+    traffic.record(
+      'POST',
+      login,
+      401,
+      0.3,
+      'authentication_rejected',
+      stage(0.2),
+    );
+    now += 120_000;
+    traffic.record('POST', login, 200, 0.4, 'success', stage(0.23));
+    traffic.record('POST', login, 429, 0.02, 'rate_limited');
+    const [route] = traffic.summary('5m').routes;
+    expect(route).toMatchObject({
+      route: `POST ${login}`,
+      totalRequests: 3,
+      statusCounts: { 200: 1, 401: 1, 429: 1 },
+      stages: [{ name: 'auth.login.password.compare', count: 2 }],
+    });
+    expect(route.p99LatencyMs).toBeGreaterThan(250);
+    now += 240_000;
+    expect(traffic.summary('5m').routes[0].stages[0].count).toBe(1);
+  });
+
   it('measures the 26-second tail and reports overflow without a fabricated percentile', () => {
     const traffic = new HttpTrafficWindow(() => 60_000);
     traffic.record('GET', '/api/admin/complaints', 200, 26.4, 'success');

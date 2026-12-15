@@ -108,6 +108,7 @@ export const CANONICAL_COLLECTIONS = [
 
 export interface MetricsSummaryResponse {
   traffic?: HttpTraffic;
+  quizQueue?: { counts: Record<string, number>; oldestWaitingMs: number; capturedAt: string } | null;
   recentSlowRequests?: Array<{
     requestId: string; timestamp: string; method: string; route: string; status: number;
     durationMs: number; databaseOperations: number; summedDatabaseMs: number; stages: Record<string, number>;
@@ -229,7 +230,13 @@ export interface HttpTraffic {
   latencyUpperBoundMs?: number;
   latencyOverflowRequests?: number;
   overTenSeconds?: number;
-  routes: Array<{ route: string; totalRequests: number; p95LatencyMs: number | null; errorCount?: number; status4xx?: number; status5xx?: number; latencyUpperBoundMs?: number; latencyOverflowRequests?: number; overTenSeconds?: number }>;
+  routes: Array<{
+    route: string; totalRequests: number; p95LatencyMs: number | null;
+    p99LatencyMs?: number | null; statusCounts?: Record<string, number>;
+    stages?: Array<{ name: string; count: number; p95LatencyMs: number | null }>;
+    errorCount?: number; status4xx?: number; status5xx?: number;
+    latencyUpperBoundMs?: number; latencyOverflowRequests?: number; overTenSeconds?: number;
+  }>;
 }
 
 export interface LockedAccountItem {

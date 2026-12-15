@@ -1949,7 +1949,9 @@ export class QuizzesService {
     if (quiz.endsAt && new Date(quiz.endsAt).getTime() <= now) {
       throw new ForbiddenException('انتهى موعد تقديم الاختبار');
     }
-    await this.assertQuizEnrollment(quiz.courseId, studentUserObjectId);
+    await measureDatabaseStage('quiz.start.enrollment', () =>
+      this.assertQuizEnrollment(quiz.courseId, studentUserObjectId),
+    );
 
     // Check final submission
     const existingSubmission = await this.submissionModel.findOne({
@@ -2180,26 +2182,30 @@ export class QuizzesService {
 
     try {
       const newAttempt = attempt;
-      await this.quizModel.db.transaction(async (session) => {
-        const admitted = await this.quizModel.updateOne(
-          {
-            _id: quiz._id,
-            isPublished: true,
-            ...('updatedAt' in quiz ? { updatedAt: quiz.updatedAt } : {}),
-            ...(quiz.presentationVersion === 2
-              ? { revision: quiz.revision ?? null }
-              : {}),
-            $and: [
-              { $or: [{ startsAt: null }, { startsAt: { $lte: new Date() } }] },
-              { $or: [{ endsAt: null }, { endsAt: { $gt: new Date() } }] },
-            ],
-          },
-          { $inc: { attemptAdmissionVersion: 1 } },
-          { timestamps: false, session },
-        );
-        if (!admitted.matchedCount) throw this.quizRevisionConflict();
-        await newAttempt.save({ session });
-      });
+      await measureDatabaseStage('quiz.start.admission', () =>
+        this.quizModel.db.transaction(async (session) => {
+          const admitted = await this.quizModel.updateOne(
+            {
+              _id: quiz._id,
+              isPublished: true,
+              ...('updatedAt' in quiz ? { updatedAt: quiz.updatedAt } : {}),
+              ...(quiz.presentationVersion === 2
+                ? { revision: quiz.revision ?? null }
+                : {}),
+              $and: [
+                {
+                  $or: [{ startsAt: null }, { startsAt: { $lte: new Date() } }],
+                },
+                { $or: [{ endsAt: null }, { endsAt: { $gt: new Date() } }] },
+              ],
+            },
+            { $inc: { attemptAdmissionVersion: 1 } },
+            { timestamps: false, session },
+          );
+          if (!admitted.matchedCount) throw this.quizRevisionConflict();
+          await newAttempt.save({ session });
+        }),
+      );
     } catch (error) {
       if ((error as { code?: number }).code === 11000) {
         return this.startQuizAttempt(
@@ -2584,30 +2590,34 @@ export class QuizzesService {
       };
       const finalization = { status: 'submitted' as const, receivedAt };
       if (dto.draftRevision === undefined) {
-        attempt = await this.attemptModel.findOneAndUpdate(
-          { ...filter, draftRevision: { $exists: false } },
-          {
-            $set: {
-              finalization: { ...finalization, answers: dto.answers },
+        attempt = await measureDatabaseStage('quiz.submit.claim', () =>
+          this.attemptModel.findOneAndUpdate(
+            { ...filter, draftRevision: { $exists: false } },
+            {
+              $set: {
+                finalization: { ...finalization, answers: dto.answers },
+              },
             },
-          },
-          { new: true },
+            { new: true },
+          ),
         );
       }
       if (!attempt && (dto.draftRevision !== undefined || dto.clientId)) {
-        attempt = await this.attemptModel.findOneAndUpdate(
-          filter,
-          [
-            {
-              $set: {
-                finalization: {
-                  ...finalization,
-                  answers: latestQuizAnswers(dto.answers, dto.draftRevision),
+        attempt = await measureDatabaseStage('quiz.submit.claim', () =>
+          this.attemptModel.findOneAndUpdate(
+            filter,
+            [
+              {
+                $set: {
+                  finalization: {
+                    ...finalization,
+                    answers: latestQuizAnswers(dto.answers, dto.draftRevision),
+                  },
                 },
               },
-            },
-          ],
-          { returnDocument: 'after', updatePipeline: true },
+            ],
+            { returnDocument: 'after', updatePipeline: true },
+          ),
         );
       }
     }
@@ -2733,7 +2743,9 @@ export class QuizzesService {
 
     let saved: QuizSubmissionDocument = submission;
     try {
-      await submission.save();
+      await measureDatabaseStage('quiz.submit.persist', () =>
+        submission.save(),
+      );
     } catch (error) {
       if ((error as { code?: number }).code !== 11000) throw error;
       const existing = await this.submissionModel.findOne({
@@ -2744,16 +2756,18 @@ export class QuizzesService {
       saved = existing;
     }
 
-    const finalized = await this.attemptModel.updateOne(
-      {
-        _id: attempt._id,
-        status: 'in_progress',
-        'finalization.receivedAt': intent.receivedAt,
-      },
-      {
-        $set: { status: intent.status, submittedAt: saved.submittedAt },
-        $unset: { finalization: 1 },
-      },
+    const finalized = await measureDatabaseStage('quiz.submit.confirm', () =>
+      this.attemptModel.updateOne(
+        {
+          _id: attempt._id,
+          status: 'in_progress',
+          'finalization.receivedAt': intent.receivedAt,
+        },
+        {
+          $set: { status: intent.status, submittedAt: saved.submittedAt },
+          $unset: { finalization: 1 },
+        },
+      ),
     );
     if (finalized.modifiedCount === 1) {
       this.metricsService?.updateActiveQuizAttempts(-1);

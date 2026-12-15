@@ -28,6 +28,7 @@ import {
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { getStudentQuizzesWithTiming, startQuizAttempt, getQuizAttemptStatus, saveQuizDraft, recordQuizExit, submitQuiz, getMyQuizSubmission, getQuizReview, studentImagePath, type StudentQuizViewItem, type SubmitQuizResult, type TakeQuizResponse, type QuizAttemptDevice } from '@/features/quizzes/api';
 import { useQuizActivity, useQuizActivityRecovery } from '@/features/quizzes/use-quiz-activity';
+import { beginExamSpan, type ExamSpanOutcome } from '@/features/observability/exam-observe';
 import { useAuth } from '@/providers/auth-provider';
 import { QUIZ_INSTRUCTIONS_MAX_ELAPSED_MS } from '@student-portal/shared';
 
@@ -62,6 +63,7 @@ interface TakeQuizModalProps {
   onOpenChange: (open: boolean) => void;
   isAr: boolean;
   onSubmitted: () => void;
+  onStartObserved: (outcome: ExamSpanOutcome) => void;
 }
 
 interface QuizQuestionsListProps {
@@ -324,6 +326,7 @@ function TakeQuizModal({
   onOpenChange,
   isAr,
   onSubmitted,
+  onStartObserved,
 }: TakeQuizModalProps) {
   const queryClient = useQueryClient();
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
@@ -349,6 +352,11 @@ function TakeQuizModal({
   });
 
   const attemptData = attemptQuery.data;
+  const startFailed = attemptQuery.isError;
+  useEffect(() => {
+    if (attemptData?.quiz.questions.length) onStartObserved('ready');
+    else if (startFailed) onStartObserved('rejected');
+  }, [attemptData, onStartObserved, startFailed]);
   const attemptErrorCode = attemptQuery.isError ? getApiErrorDetails(attemptQuery.error).code : undefined;
   const availabilityChanged = attemptErrorCode === 'QUIZ_REVISION_CONFLICT' || attemptErrorCode === 'QUIZ_UNAVAILABLE';
   useEffect(() => {
@@ -541,6 +549,8 @@ function TakeQuizModal({
     setSubmissionError('');
     const recovery = new AbortController();
     submissionLookupRef.current = recovery;
+    const endSubmitSpan = !exitReason ? beginExamSpan('quiz.submit') : undefined;
+    let receiptRecovered = false;
     let uncertain = false;
     try {
       const currentAnswers = selectedAnswersRef.current;
@@ -551,7 +561,11 @@ function TakeQuizModal({
       }));
 
       const payload = { clientId, draftRevision: draftRevisionRef.current, startedAt: attemptData?.startedAt, answers: answersPayload };
-      const readReceipt = () => getMyQuizSubmission(quizId, recovery.signal).catch(() => null);
+      const readReceipt = async () => {
+        const receipt = await getMyQuizSubmission(quizId, recovery.signal).catch(() => null);
+        if (receipt) receiptRecovered = true;
+        return receipt;
+      };
       const send = async () => {
         if (!exitReason) return submitQuiz(quizId, payload);
         const result = await recordQuizExit(quizId, answersPayload, exitReason, clientId, payload.draftRevision);
@@ -602,6 +616,9 @@ function TakeQuizModal({
         ? (isAr ? 'تعذّر تأكيد التسليم. إجاباتك لسه موجودة. جرّب تسلّم تاني.' : 'Submission could not be confirmed. Your answers are still here. Please retry.')
         : getApiErrorMessage(err, isAr ? 'فشل تسليم الاختبار' : 'Failed to submit quiz'));
     } finally {
+      endSubmitSpan?.(submittedRef.current
+        ? receiptRecovered ? 'recovered' : 'confirmed'
+        : recovery.signal.aborted ? 'cancelled' : 'unconfirmed');
       if (submissionLookupRef.current === recovery) submissionLookupRef.current = null;
       submittingRef.current = false;
       setIsSubmitting(false);
@@ -1772,6 +1789,13 @@ export default function StudentQuizzesPage() {
   useQuizActivityRecovery(user?._id, Boolean(takingQuizId));
   const [confirmStartQuiz, setConfirmStartQuiz] = useState<StudentQuizViewItem | null>(null);
   const instructionsOpenedAt = React.useRef(new Map<string, number>());
+  const startObservation = React.useRef<ReturnType<typeof beginExamSpan>>(undefined);
+  const endStartObservation = React.useCallback((outcome: ExamSpanOutcome) => {
+    const finish = startObservation.current;
+    startObservation.current = undefined;
+    finish?.(outcome);
+  }, []);
+  useEffect(() => () => endStartObservation('cancelled'), [endStartObservation]);
   const [instructionsElapsedMs, setInstructionsElapsedMs] = useState<number | undefined>();
   const [reviewQuizId, setReviewQuizId] = useState<string | null>(null);
   const [resultModalQuizId, setResultModalQuizId] = useState<string | null>(null);
@@ -2599,6 +2623,8 @@ export default function StudentQuizzesPage() {
         onOpenChange={(op) => !op && setConfirmStartQuiz(null)}
         onConfirmStart={() => {
           if (quizToStart) {
+            endStartObservation('cancelled');
+            startObservation.current = beginExamSpan('quiz.start');
             const openedAt = instructionsOpenedAt.current.get(quizToStart._id);
             const elapsed = openedAt === undefined ? undefined : Math.round(performance.now() - openedAt);
             setInstructionsElapsedMs(elapsed !== undefined && elapsed <= QUIZ_INSTRUCTIONS_MAX_ELAPSED_MS ? elapsed : undefined);
@@ -2622,10 +2648,12 @@ export default function StudentQuizzesPage() {
           open={Boolean(takingQuizId)}
           onOpenChange={(open) => {
             if (!open) {
+              endStartObservation('cancelled');
               setTakingQuizId(null);
             }
           }}
           isAr={isAr}
+          onStartObserved={endStartObservation}
           onSubmitted={() => {
             void queryClient.invalidateQueries({ queryKey: ['student-online-quizzes'] });
           }}

@@ -20,6 +20,9 @@ describe('Prometheus traffic queries', () => {
       'increase(student_portal_http_requests_total{job="portal-api"}[15m])',
     );
     expect(query).toContain('histogram_quantile(0.95');
+    expect(query).toContain('examRouteP99');
+    expect(query).toContain('examRouteStatus');
+    expect(query).toContain('examStageP95');
     expect(() => trafficPromql('5m', '"} or up')).toThrow();
   });
 

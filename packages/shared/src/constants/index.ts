@@ -19,6 +19,7 @@ export * from "./materials";
 export * from "./tuition-audit";
 export * from "./quiz-release";
 export * from "./quiz-activity";
+export * from "./exam-performance";
 export * from "./quiz-images";
 export * from "./quiz-marks";
 export * from "./admissions";

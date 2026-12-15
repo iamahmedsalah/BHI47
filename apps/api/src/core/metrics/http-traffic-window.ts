@@ -57,27 +57,44 @@ export function classifyHttpOutcome(
   return status >= 300 ? 'redirect' : 'success';
 }
 
-export interface TrafficStat {
+interface LatencyStat {
   count: number;
   duration: number;
   buckets: number[];
+}
+
+export interface TrafficStat extends LatencyStat {
   statuses: Record<string, number>;
   outcomes: Partial<Record<HttpOutcome, number>>;
+  stages?: Map<string, LatencyStat>;
 }
-const empty = (): TrafficStat => ({
+const emptyLatency = (): LatencyStat => ({
   count: 0,
   duration: 0,
   buckets: HTTP_LATENCY_BUCKETS.map(() => 0),
+});
+const empty = (): TrafficStat => ({
+  ...emptyLatency(),
   statuses: {},
   outcomes: {},
 });
 
-function merge(target: TrafficStat, source: TrafficStat) {
+function observeLatency(stat: LatencyStat, seconds: number) {
+  stat.count++;
+  stat.duration += seconds;
+  stat.buckets[HTTP_LATENCY_BUCKETS.findIndex((upper) => seconds <= upper)]++;
+}
+
+function mergeLatency(target: LatencyStat, source: LatencyStat) {
   target.count += source.count;
   target.duration += source.duration;
   source.buckets.forEach((count, index) => {
     target.buckets[index] += count;
   });
+}
+
+function merge(target: TrafficStat, source: TrafficStat) {
+  mergeLatency(target, source);
   for (const [key, count] of Object.entries(source.statuses))
     target.statuses[key] = (target.statuses[key] ?? 0) + count;
   for (const [key, count] of Object.entries(source.outcomes)) {
@@ -88,7 +105,7 @@ function merge(target: TrafficStat, source: TrafficStat) {
 
 /** Histogram interpolation, matching Prometheus semantics; never an exact sample percentile. */
 export function trafficPercentile(
-  stat: TrafficStat,
+  stat: LatencyStat,
   quantile: number,
 ): number | null {
   if (!stat.count) return null;
@@ -162,6 +179,7 @@ export class HttpTrafficWindow {
     status: number,
     seconds: number,
     outcome: HttpOutcome,
+    stages?: Iterable<readonly [string, { durationSeconds: number }]>,
   ) {
     const minute = Math.floor(this.now() / 60000) * 60000;
     for (const time of this.minutes.keys())
@@ -171,11 +189,15 @@ export class HttpTrafficWindow {
     const key = `${method} ${route}`;
     const stat = routes.get(key) ?? empty();
     routes.set(key, stat);
-    stat.count++;
-    stat.duration += seconds;
-    stat.buckets[HTTP_LATENCY_BUCKETS.findIndex((upper) => seconds <= upper)]++;
+    observeLatency(stat, seconds);
     stat.statuses[status] = (stat.statuses[status] ?? 0) + 1;
     stat.outcomes[outcome] = (stat.outcomes[outcome] ?? 0) + 1;
+    for (const [name, stage] of stages ?? []) {
+      const stored = (stat.stages ??= new Map());
+      const timing = stored.get(name) ?? emptyLatency();
+      observeLatency(timing, stage.durationSeconds);
+      stored.set(name, timing);
+    }
   }
 
   summary(window: TrafficWindow) {
@@ -193,6 +215,12 @@ export class HttpTrafficWindow {
         merge(total, stat);
         const combined = routes.get(route) ?? empty();
         merge(combined, stat);
+        for (const [name, timing] of stat.stages ?? []) {
+          const stored = (combined.stages ??= new Map());
+          const aggregate = stored.get(name) ?? emptyLatency();
+          mergeLatency(aggregate, timing);
+          stored.set(name, aggregate);
+        }
         routes.set(route, combined);
       }
     }
@@ -203,7 +231,15 @@ export class HttpTrafficWindow {
       resolutionSeconds: 60,
       ...summarizeTraffic(total, seconds),
       routes: [...routes]
-        .map(([route, stat]) => ({ route, ...summarizeTraffic(stat, seconds) }))
+        .map(([route, stat]) => ({
+          route,
+          ...summarizeTraffic(stat, seconds),
+          stages: [...(stat.stages ?? [])].map(([name, timing]) => ({
+            name,
+            count: timing.count,
+            p95LatencyMs: trafficPercentile(timing, 0.95),
+          })),
+        }))
         .sort((a, b) => (b.p95LatencyMs ?? 0) - (a.p95LatencyMs ?? 0)),
     };
   }
