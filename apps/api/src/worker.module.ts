@@ -42,6 +42,7 @@ const healthPath = () => join(tmpdir(), 'student-portal-worker-health.json');
 })
 export class WorkerModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkerModule.name);
+  private readonly role = process.env.WORKER_ROLE ?? 'all';
   private timer?: ReturnType<typeof setInterval>;
   private tick?: Promise<void>;
   private controlTick?: Promise<void>;
@@ -62,15 +63,32 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    this.emails.registerQueueWorker();
-    this.notifications.registerQueueWorker();
-    this.quizzes.registerQueueWorker();
-    this.queues.registerWorker(
-      RAG_INGESTION_QUEUE,
-      join(__dirname, 'rag-queue-processor.js'),
-    );
+    if (!['all', 'general', 'quiz'].includes(this.role))
+      throw new Error('Invalid WORKER_ROLE');
+    if (this.role !== 'general') this.quizzes.registerQueueWorker();
+    if (this.role !== 'quiz') {
+      this.emails.registerQueueWorker();
+      this.notifications.registerQueueWorker();
+      this.queues.registerWorker(
+        RAG_INGESTION_QUEUE,
+        join(__dirname, 'rag-queue-processor.js'),
+      );
+    }
 
     const poll = () => {
+      if (this.role !== 'general') {
+        this.quizTick ??= this.runMaintenance('quizzes', () =>
+          this.quizzes.recoverQuizSubmissions(),
+        ).finally(() => {
+          this.quizTick = undefined;
+        });
+      }
+      if (this.role === 'quiz') {
+        this.tick ??= this.reconcile().finally(() => {
+          this.tick = undefined;
+        });
+        return;
+      }
       if (!this.quizImageTick && Date.now() >= this.nextImageCleanup) {
         this.nextImageCleanup = Date.now() + 3_600_000;
         this.quizImageTick = this.quizzes
@@ -97,11 +115,6 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
         .finally(() => {
           this.courseworkTick = undefined;
         });
-      this.quizTick ??= this.runMaintenance('quizzes', () =>
-        this.quizzes.recoverQuizSubmissions(),
-      ).finally(() => {
-        this.quizTick = undefined;
-      });
       this.tick ??= this.reconcile().finally(() => {
         this.tick = undefined;
       });
@@ -140,11 +153,14 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
   private async reconcile() {
     try {
       const [emails, notifications, queues] = await Promise.allSettled([
-        this.emails.dispatchPendingDeliveries(),
-        this.notifications.dispatchPendingDeliveries(),
+        this.role === 'quiz' ? null : this.emails.dispatchPendingDeliveries(),
+        this.role === 'quiz'
+          ? null
+          : this.notifications.dispatchPendingDeliveries(),
         this.queues.workerSnapshot(),
       ]);
       const status = {
+        role: this.role,
         pid: process.pid,
         timestamp: Date.now(),
         healthy:
@@ -165,6 +181,9 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
       const temporary = `${path}.${process.pid}.tmp`;
       await writeFile(temporary, JSON.stringify(status), { mode: 0o600 });
       await rename(temporary, path);
+      await this.queues
+        .heartbeat(this.role, status.healthy, status.timestamp)
+        .catch(() => this.logger.warn('Redis heartbeat unavailable'));
       this.logger.log(status);
     } catch {
       this.logger.warn('Worker health snapshot failed');

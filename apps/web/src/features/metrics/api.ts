@@ -106,7 +106,28 @@ export const CANONICAL_COLLECTIONS = [
   'staff_audit_logs',
 ] as const;
 
+export interface RedisSnapshot {
+  state:'starting'|'disabled'|'online'|'unavailable'|'stale';
+  intervalMs:number;
+  sample:null|{
+    at:number;cacheDb:number;queueDb:number;policy:string;aof:boolean;aofOk:boolean;
+    stats: Record<string,number>;cpuPercent:number|null;hitPercent:number|null;
+    databases:Array<{db:number;keys:number;expiring:number;avgTtlMs:number}>;
+    connections:Array<{db:number;name:string;count:number;bufferBytes:number}>|null;
+    memory:null|{at:number;databases:Array<{db:number;groups:Array<{family:string;keys:number;bytes:number}>}>};
+    backlogs:Array<{name:string;backlog:null|{counts:Record<string,number>;oldestWaitingMs:number}}>;
+    workers:Array<{role:string;age:number|null;healthy:boolean;counters:Array<{name:string;completed:number;failed:number;retried:number}>}>;
+    latency:Record<string,{samples:number;p50:number|null;p95:number|null;p99:number|null}>;
+    cache?:Record<string,number>;realtime?:{publisher:string;subscriber:string};
+    alerts:Array<{id:string;level:'warning'|'critical'}>;
+  };
+}
+export async function redisSeries(field:string,range:string){
+  return (await api.get<{points:[number,number][];source:string;covered:boolean}>('/admin/metrics/redis/history',{params:{field,range}})).data;
+}
+
 export interface MetricsSummaryResponse {
+  redis?:RedisSnapshot;
   traffic?: HttpTraffic;
   quizQueue?: { counts: Record<string, number>; oldestWaitingMs: number; capturedAt: string } | null;
   recentSlowRequests?: Array<{
@@ -149,7 +170,7 @@ export interface MetricsSummaryResponse {
     availableMethods?: string[];
   };
   infrastructure?: {
-    redis: 'online' | 'inline_fallback';
+    redis: 'online' | 'disabled' | 'unavailable';
     firebase: 'online' | 'disabled';
   };
   cache?: {
@@ -202,6 +223,8 @@ export interface MetricsSummaryResponse {
   };
   academic: {
     activeQuizAttempts: number;
+    pendingQuizAttempts?: number | null;
+    oldestPendingQuizMs?: number | null;
     quizzesSubmitted: number;
     quizzesPassed?: number;
     quizzesFailed?: number;

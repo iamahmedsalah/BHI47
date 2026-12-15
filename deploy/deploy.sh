@@ -140,6 +140,21 @@ if grep -Fxq worker <<< "$services"; then
   docker run --rm --entrypoint sh "student-portal-api:$release" \
     -c 'test -f dist/worker.js && test -f dist/worker-health.js && test -f dist/rag-queue-processor.js'
 fi
+# A legacy release would ignore REDIS_QUEUE_DB. Never silently reconnect it
+# to an empty database, or leave a split quiz consumer behind during rollback.
+prepare_topology() {
+  local target=$1 current=$2
+  if ! grep -q '^  quiz-worker:' "$(manifest "$target")"; then
+    if grep -Eq '^REDIS_QUEUE_DB=' .env.prod && ! grep -Eq '^REDIS_QUEUE_DB=0$' .env.prod; then
+      echo 'Reverse the Redis queue migration offline before restoring a legacy release.' >&2
+      return 1
+    fi
+    if [[ -n "$current" ]] && grep -q '^  quiz-worker:' "$(manifest "$current")"; then
+      RELEASE_TAG="$current" "${compose[@]}" -f "$(manifest "$current")" stop quiz-worker || return 1
+    fi
+  fi
+}
+prepare_topology "$release" "$previous"
 if ! "${dc[@]}" up -d --no-build --wait --wait-timeout 240; then
   echo 'Release failed its health checks.' >&2
   # Capture state before rollback replaces the failed containers. Do not dump
@@ -156,6 +171,7 @@ if ! "${dc[@]}" up -d --no-build --wait --wait-timeout 240; then
   if [[ -n "$previous" && "$previous" != "$release" ]]; then
     echo "Restoring previous application images: $previous" >&2
     verify_release_images "$previous"
+    prepare_topology "$previous" "$release"
     RELEASE_TAG="$previous" "${compose[@]}" -f "$(manifest "$previous")" up -d --no-build --wait --wait-timeout 240 || {
       echo 'Rollback failed; inspect container state and logs on the server.' >&2; exit 1;
     }

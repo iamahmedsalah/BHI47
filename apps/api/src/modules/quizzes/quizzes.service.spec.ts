@@ -1322,7 +1322,11 @@ describe('QuizzesService Unit Tests', () => {
             draftAnswers: [{ questionId: 'q1', selectedOptionIndex: 0 }],
           }),
         }),
-        { returnDocument: 'after', updatePipeline: false },
+        {
+          returnDocument: 'after',
+          updatePipeline: false,
+          projection: { _id: 1 },
+        },
       );
     });
 

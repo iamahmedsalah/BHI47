@@ -154,6 +154,16 @@ async function main() {
         throw new Error('Supply a student and 1 to 100 quiz IDs for the diagnostic.');
       const quizIds = ids.map((id) => new mongoose.Types.ObjectId(id));
       cases.push(
+        find('quiz-attempt.identity', 'quiz_attempts', { studentId: sample._id, quizId: quizIds[0] }, {
+          projection: { _id: 1, status: 1, expiresAt: 1 }, limit: 1,
+        }),
+        find('quiz-attempt.recovery', 'quiz_attempts', {
+          status: 'in_progress',
+          $or: [
+            { expiresAt: { $lte: new Date(Date.now() - 15000) } },
+            { 'finalization.receivedAt': { $lte: new Date(Date.now() - 30000) } },
+          ],
+        }, { sort: { _id: 1 }, limit: 100, projection: { _id: 1, quizId: 1, studentId: 1, expiresAt: 1, 'finalization.receivedAt': 1 } }),
         find('quiz-list.submissions', 'quiz_submissions', { studentId: sample._id, quizId: { $in: quizIds } }, {
           projection: { quizId: 1, score: 1, totalMarks: 1, percentage: 1, isPassed: 1, submittedAt: 1, durationSeconds: 1 },
         }),

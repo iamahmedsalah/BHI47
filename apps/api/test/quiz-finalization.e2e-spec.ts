@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import mongoose, { Types, type Connection } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../src/modules/auth/types/authenticated-request';
+import { QueueService } from '../src/core/queues/queue.service';
 import { QuizzesService } from '../src/modules/quizzes/quizzes.service';
 import { Quiz, QuizSchema } from '../src/modules/quizzes/schemas/quiz.schema';
 import {
@@ -46,6 +47,7 @@ describe('Durable quiz finalization', () => {
   const courseId = new Types.ObjectId();
   const registeredStudents: Types.ObjectId[] = [];
   const questionId = 'question-1';
+  const enqueue = jest.fn().mockResolvedValue({ queued: true });
   const correct = [{ questionId, selectedOptionIndex: 1 }];
   const wrong = [{ questionId, selectedOptionIndex: 0 }];
 
@@ -80,6 +82,7 @@ describe('Durable quiz finalization', () => {
     const module = await Test.createTestingModule({
       providers: [
         QuizzesService,
+        { provide: QueueService, useValue: { add: enqueue } },
         QuestionBankService,
         {
           provide: getModelToken(QuestionBankQuestion.name),
@@ -201,6 +204,173 @@ describe('Durable quiz finalization', () => {
     });
     return { attempt, studentId: String(studentId) };
   }
+
+  it('batches new starts without mixing students, and keeps the history lock', async () => {
+    const original = process.env.QUIZ_BATCH_ADMISSION;
+    process.env.QUIZ_BATCH_ADMISSION = 'true';
+    try {
+      const students = await Promise.all(
+        Array.from({ length: 8 }, () => enroll()),
+      );
+      const starts = await Promise.all(
+        students.map((id) =>
+          service.startQuizAttempt(
+            String(quizId),
+            String(id),
+            randomUUID(),
+            undefined,
+            2,
+          ),
+        ),
+      );
+      expect(new Set(starts.map((start) => String(start.attemptId))).size).toBe(
+        8,
+      );
+      const rows = await attempts
+        .find({ quizId, studentId: { $in: students } })
+        .lean();
+      expect(rows).toHaveLength(8);
+      for (const [i, student] of students.entries())
+        expect(
+          String(
+            rows.find((row) => String(row.studentId) === String(student))?._id,
+          ),
+        ).toBe(String(starts[i].attemptId));
+      expect(
+        (await service.findOne(String(quizId))).attemptAdmissionVersion,
+      ).toBe(8);
+    } finally {
+      if (original === undefined) delete process.env.QUIZ_BATCH_ADMISSION;
+      else process.env.QUIZ_BATCH_ADMISSION = original;
+    }
+  });
+
+  it('delivers a receipt through a real local queue after the worker starts', async () => {
+    const previous = process.env.QUIZ_ASYNC_GRADING;
+    const previousUrl = process.env.REDIS_URL;
+    process.env.QUIZ_ASYNC_GRADING = 'true';
+    // Dedicated Redis database on the same isolated test service as docker-compose.test.yml.
+    process.env.REDIS_URL =
+      previousUrl === 'redis://localhost:6379' && process.env.CI === 'true'
+        ? 'redis://127.0.0.1:6379/14'
+        : 'redis://127.0.0.1:63791/14';
+    const producer = new QueueService();
+    const consumer = new QueueService();
+    try {
+      const { attempt, studentId } = await seed(30_000);
+      const id = String(quizId);
+      const queued = new Promise<void>((resolve, reject) => {
+        enqueue.mockImplementationOnce(
+          (...args: Parameters<QueueService['add']>) =>
+            producer.add(...args).then(() => resolve(), reject),
+        );
+      });
+      const receipt = await service.submitQuiz(
+        id,
+        studentId,
+        { answers: wrong },
+        new Date(),
+        true,
+      );
+      expect(receipt).toMatchObject({
+        state: 'processing',
+        attemptId: String(attempt._id),
+      });
+      await queued;
+      await producer.onApplicationShutdown();
+      await new Promise<void>((resolve, reject) => {
+        consumer.registerWorker<{
+          attemptId: string;
+          quizId: string;
+          studentId: string;
+        }>('quiz-queue', async ({ data }) => {
+          if (data.attemptId !== String(attempt._id)) return;
+          await service
+            .handleAutoSubmitJob(data.attemptId, data.quizId, data.studentId)
+            .then(resolve, reject);
+        });
+      });
+      expect(
+        await submissions
+          .findOne({ quizId, studentId: attempt.studentId })
+          .lean(),
+      ).toMatchObject({ score: 0, submittedAt: receipt.submittedAt });
+    } finally {
+      await Promise.all([
+        consumer.onApplicationShutdown(),
+        producer.onApplicationShutdown(),
+      ]);
+      if (previous === undefined) delete process.env.QUIZ_ASYNC_GRADING;
+      else process.env.QUIZ_ASYNC_GRADING = previous;
+      if (previousUrl === undefined) delete process.env.REDIS_URL;
+      else process.env.REDIS_URL = previousUrl;
+    }
+  });
+
+  it('recovers a durable receipt after enqueue failure and grades only the captured answers', async () => {
+    const original = process.env.QUIZ_ASYNC_GRADING;
+    process.env.QUIZ_ASYNC_GRADING = 'true';
+    try {
+      const { attempt, studentId } = await seed(30_000);
+      const id = String(quizId);
+      const received = new Date(Date.now() - 31_000);
+      enqueue.mockRejectedValueOnce(new Error('offline'));
+      const receipt = await service.submitQuiz(
+        id,
+        studentId,
+        { answers: correct },
+        received,
+        true,
+      );
+      expect(receipt).toMatchObject({
+        state: 'processing',
+        attemptId: String(attempt._id),
+        submittedAt: received,
+        publishResults: false,
+      });
+      expect(receipt.score).toBeUndefined();
+      expect(await service.getMyQuizSubmission(id, studentId)).toBeNull();
+      expect(await service.getMyQuizSubmission(id, studentId, true)).toEqual(
+        receipt,
+      );
+      expect(
+        await service.submitQuiz(
+          id,
+          studentId,
+          { answers: wrong },
+          new Date(),
+          true,
+        ),
+      ).toEqual(receipt);
+      expect(enqueue).toHaveBeenLastCalledWith(
+        'quiz-queue',
+        'grade',
+        { attemptId: String(attempt._id), quizId: id, studentId },
+        undefined,
+        { jobId: 'quiz-grade-' + String(attempt._id) },
+      );
+      await service.recoverQuizSubmissions();
+      expect((await attempts.findById(attempt._id).lean())?.status).toBe(
+        'submitted',
+      );
+      await service.handleAutoSubmitJob(String(attempt._id), id, studentId);
+      const saved = await submissions
+        .find({ quizId, studentId: new Types.ObjectId(studentId) })
+        .lean();
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({ score: 1, submittedAt: received });
+      expect(
+        await service.getMyQuizSubmission(id, studentId, true),
+      ).not.toHaveProperty('state');
+      const legacy = await seed(30_000);
+      expect(
+        await service.submitQuiz(id, legacy.studentId, { answers: correct }),
+      ).not.toHaveProperty('state');
+    } finally {
+      if (original === undefined) delete process.env.QUIZ_ASYNC_GRADING;
+      else process.env.QUIZ_ASYNC_GRADING = original;
+    }
+  });
 
   it('keeps a separate activity record for the owner and deduplicates offline replays', async () => {
     const studentId = String(await enroll());

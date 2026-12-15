@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { WorkerModule } from './worker.module';
 
 async function bootstrap() {
+  process.env.WORKER_ROLE ??= 'all';
   process.env.RUN_STARTUP_TASKS = 'false';
   const worker = await NestFactory.createApplicationContext(WorkerModule, {
     abortOnError: false,

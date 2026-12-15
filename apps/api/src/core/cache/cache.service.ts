@@ -6,12 +6,15 @@ import type {
   ICacheStore,
   RedisTelemetry,
 } from './cache.types';
+import { redisUrl as resolveRedisUrl } from '../redis/redis-config';
 import { MemoryCacheStore } from './memory-cache.store';
 import { RedisCacheStore } from './redis-cache.store';
 
 interface CacheAccessOptions {
   /** Read and write Redis directly so invalidation is visible to all processes. */
   shared?: boolean;
+  /** Only for identical, non-personalized reads. */
+  coalesce?: boolean;
 }
 
 export function classifyRedisEndpoint(
@@ -30,6 +33,7 @@ export function classifyRedisEndpoint(
 
 @Injectable()
 export class CacheService implements ICacheStore, OnModuleDestroy {
+  private readonly pending = new Map<string, Promise<unknown>>();
   private readonly logger = new Logger(CacheService.name);
   private readonly l1Store: MemoryCacheStore;
   private readonly l2Store?: RedisCacheStore;
@@ -45,8 +49,11 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
       .get<string>('CACHE_DRIVER', 'auto')
       .toLowerCase() as CacheDriverType;
     const redisUrl =
-      this.configService.get<string>('REDIS_URL') ||
-      this.configService.get<string>('UPSTASH_REDIS_URL');
+      nodeEnv === 'test' ||
+      driverSetting === 'memory' ||
+      (driverSetting === 'auto' && nodeEnv !== 'production')
+        ? undefined
+        : resolveRedisUrl('cache', configService);
     this.redisUrl = redisUrl;
 
     this.configuredDriver = driverSetting;
@@ -101,14 +108,30 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
     }
   }
 
+  private readonly lookups = { l1Hits: 0, l1Misses: 0, l2Hits: 0, l2Misses: 0 };
+  cacheLatency() {
+    return this.l2Store?.latency.summary();
+  }
+  cacheActivity() {
+    return { ...this.lookups };
+  }
+  private async readRedis<T>(key: string) {
+    const value = await this.l2Store!.get<T>(key);
+    if (value == null) this.lookups.l2Misses++;
+    else this.lookups.l2Hits++;
+    return value;
+  }
+
   async get<T>(key: string, options?: CacheAccessOptions): Promise<T | null> {
-    if (options?.shared && this.l2Store) return this.l2Store.get<T>(key);
+    if (options?.shared && this.l2Store) return this.readRedis<T>(key);
 
     // 1. Check L1 memory cache first
     const l1Value = await this.l1Store.get<T>(key);
     if (l1Value !== null && l1Value !== undefined) {
+      this.lookups.l1Hits++;
       return l1Value;
     }
+    this.lookups.l1Misses++;
 
     // 2. If memory-only driver, miss here
     if (this.effectiveDriver === 'memory' || !this.l2Store) {
@@ -116,7 +139,7 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
     }
 
     // 3. Check L2 Redis cache
-    const l2Value = await this.l2Store.get<T>(key);
+    const l2Value = await this.readRedis<T>(key);
     if (l2Value !== null && l2Value !== undefined) {
       // Backfill L1 memory cache with short TTL (max 30s) to absorb bursts
       await this.l1Store.set(key, l2Value, 30);
@@ -149,6 +172,7 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
   }
 
   async del(key: string): Promise<void> {
+    this.pending.delete(key);
     await this.l1Store.del(key);
     if (this.l2Store) {
       await this.l2Store.del(key);
@@ -156,6 +180,7 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
   }
 
   async delPattern(pattern: string): Promise<void> {
+    this.pending.clear();
     await this.l1Store.delPattern(pattern);
     if (this.l2Store) {
       await this.l2Store.delPattern(pattern);
@@ -163,6 +188,7 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
   }
 
   async clear(): Promise<void> {
+    this.pending.clear();
     await this.l1Store.clear();
     if (this.l2Store) {
       await this.l2Store.clear();
@@ -178,16 +204,28 @@ export class CacheService implements ICacheStore, OnModuleDestroy {
     ttlSeconds = 60,
     options?: CacheAccessOptions,
   ): Promise<T> {
-    const cached = await this.get<T>(key, options);
-    if (cached !== null && cached !== undefined) {
-      return cached;
+    const load = async () => {
+      const cached = await this.get<T>(key, options);
+      if (cached != null) return cached;
+      const fresh = await factory();
+      if (
+        fresh != null &&
+        (!options?.coalesce || this.pending.get(key) === result)
+      ) {
+        await this.set(key, fresh, ttlSeconds, options);
+      }
+      return fresh;
+    };
+    if (!options?.coalesce) return load();
+    const current = this.pending.get(key);
+    if (current) return current as Promise<T>;
+    const result: Promise<T> = load();
+    this.pending.set(key, result);
+    try {
+      return await result;
+    } finally {
+      if (this.pending.get(key) === result) this.pending.delete(key);
     }
-
-    const fresh = await factory();
-    if (fresh !== undefined && fresh !== null) {
-      await this.set(key, fresh, ttlSeconds, options);
-    }
-    return fresh;
   }
 
   getHealth(): CacheHealth {

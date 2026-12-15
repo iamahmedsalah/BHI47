@@ -1,0 +1,47 @@
+# Optional overlay for docker-compose.prod.yml, started separately.
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    restart: unless-stopped
+    networks: [internal]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=8d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - portal_metrics:/prometheus
+    secrets: [scrape_token]
+    mem_limit: 512m
+  container-stats:
+    image: prom/node-exporter:v1.9.1
+    command:
+      - --collector.disable-defaults
+      - --collector.textfile
+      - --collector.textfile.directory=/stats
+    networks: [internal]
+    restart: unless-stopped
+    volumes:
+      - ./.deploy/stats:/stats:ro
+    mem_limit: 64m
+  grafana:
+    image: grafana/grafana:12.3.0
+    restart: unless-stopped
+    networks: [internal]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:3300:3000"]
+    volumes:
+      - ./deploy/monitoring/grafana:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/dashboards:/var/lib/portal-dashboards:ro
+      - portal_grafana:/var/lib/grafana
+    mem_limit: 384m
+secrets:
+  scrape_token:
+    environment: METRICS_SCRAPE_SECRET
+volumes:
+  portal_metrics:
+  portal_grafana:

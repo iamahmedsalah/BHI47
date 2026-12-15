@@ -9,6 +9,12 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
+x-local-redis: &local-redis
+  REDIS_ALLOW_EXTERNAL: "false"
+  REDIS_METRICS_ENABLED: ${REDIS_METRICS_ENABLED:-true}
+  REDIS_SPLIT_WORKERS: "true"
+  QUEUE_REQUIRED: "true"
+
 services:
   redis:
     image: redis:7-alpine
@@ -49,6 +55,7 @@ services:
     stop_grace_period: 30s
     env_file: .env.prod
     environment:
+      <<: *local-redis
       MATERIALS_ROOT: /data/materials
       MATERIALS_DELIVERY: ${MATERIALS_DELIVERY:-nginx}
     volumes:
@@ -72,14 +79,15 @@ services:
           memory: 2048m
     logging: *default-logging
 
-  worker:
+  worker: &worker
     image: student-portal-api:${RELEASE_TAG:-prod}
     command: ["node", "dist/worker.js"]
     restart: unless-stopped
     stop_grace_period: 120s
     env_file: .env.prod
     environment:
-      QUEUE_REQUIRED: "true"
+      <<: *local-redis
+      WORKER_ROLE: general
       RUN_STARTUP_TASKS: "false"
       MONGODB_AUTO_INDEX: "false"
       MONGODB_MIN_POOL_SIZE: ${WORKER_MONGODB_MIN_POOL_SIZE:-0}
@@ -106,6 +114,20 @@ services:
         limits:
           memory: 1024m
     logging: *default-logging
+
+  quiz-worker:
+    <<: *worker
+    environment:
+      <<: *local-redis
+      WORKER_ROLE: quiz
+      RUN_STARTUP_TASKS: "false"
+      MONGODB_AUTO_INDEX: "false"
+      MONGODB_MIN_POOL_SIZE: "0"
+      MONGODB_MAX_POOL_SIZE: ${QUIZ_WORKER_MONGODB_MAX_POOL_SIZE:-8}
+      QUEUE_QUIZ_CONCURRENCY: ${QUEUE_QUIZ_CONCURRENCY:-4}
+      NODE_OPTIONS: "--max-old-space-size=384"
+      MATERIALS_ROOT: /data/materials
+      MATERIALS_DELIVERY: ${MATERIALS_DELIVERY:-nginx}
 
   web:
     build:

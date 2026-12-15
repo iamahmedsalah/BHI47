@@ -127,6 +127,26 @@ describe('session device and network metadata', () => {
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('defers public IP lookup until after login and reuses the result', async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ success: true, city: 'Cairo' })),
+      );
+    const service = new AuthSessionMetadataService(
+      new ConfigService({ SESSION_IP_LOOKUP_ENABLED: 'true' }),
+    );
+    const req = request('8.8.8.8');
+    const metadata = await service.resolve(req, true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await service.enrichLogin(metadata)).toMatchObject({
+      location: 'Cairo',
+    });
+    expect(await service.resolve(req, true)).toMatchObject({
+      location: 'Cairo',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('uses bounded HTTPS public-IP lookups, caches them, and does not infer Wi-Fi from the ISP', async () => {
     const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

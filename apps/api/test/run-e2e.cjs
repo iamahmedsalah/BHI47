@@ -53,6 +53,7 @@ async function main() {
     NODE_ENV: 'test',
     MONGODB_URI: uri,
     JWT_SECRET: 'isolated-e2e-only-secret-at-least-32-bytes',
+    REDIS_QUEUE_DB: undefined, REDIS_CACHE_DB: undefined, REDIS_METRICS_ENABLED: 'false', REDIS_ALLOW_EXTERNAL: 'false',
     REDIS_URL: process.env.REDIS_URL || 'redis://127.0.0.1:63791',
     CLIENT_URL: 'http://localhost:3000',
     DNS_SERVERS: '',

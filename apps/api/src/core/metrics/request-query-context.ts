@@ -48,6 +48,8 @@ export type DatabaseStage =
   | 'quiz.list.submissions'
   | 'quiz.start.enrollment'
   | 'quiz.start.admission'
+  | 'quiz.draft.availability'
+  | 'quiz.draft.persist'
   | 'quiz.submit.claim'
   | 'quiz.submit.persist'
   | 'quiz.submit.confirm'

@@ -17,6 +17,8 @@ if (
 
 const quiz = PERF_SCENARIO === "quiz";
 const login = PERF_SCENARIO === "login";
+const coldCount = quiz ? Number(process.env.PERF_QUIZ_COLD_LOGINS ?? 0) : 0;
+const receipts = quiz && process.env.PERF_QUIZ_RECEIPTS === "1";
 const baseline = process.env.PERF_BASELINE === "1";
 if (!quiz && !login && PERF_SCENARIO !== "results") throw new Error("Choose login, quiz or results.");
 const expected = login ? [50, 1500] : quiz ? [1500] : [5000, 6000];
@@ -35,16 +37,18 @@ if (
   students.some((student) => typeof student.id !== "string" || !student.id) ||
   new Set(students.map(({ id }) => id)).size !== count
 ) throw new Error("Supply a distinct synthetic account per student.");
-if (login) {
-  if (students.some(({ coldLogin }) => typeof coldLogin?.studentCode !== "string" || !coldLogin.studentCode ||
-      typeof coldLogin.password !== "string" || !coldLogin.password) ||
-      new Set(students.map(({ coldLogin }) => coldLogin.studentCode)).size !== count) {
-    throw new Error("Each synthetic login account needs its own student code and password.");
-  }
+if (!Number.isInteger(coldCount) || coldCount < 0 || coldCount > count)
+  throw new Error("Invalid cold-login sample size.");
+const cold = students.slice(0, login ? count : coldCount);
+const warm = students.slice(cold.length);
+if (cold.some(({ coldLogin }) => typeof coldLogin?.studentCode !== "string" || !coldLogin.studentCode ||
+    typeof coldLogin.password !== "string" || !coldLogin.password) ||
+    new Set(cold.map(({ coldLogin }) => coldLogin.studentCode)).size !== cold.length) {
+  throw new Error("Each synthetic login account needs its own student code and password.");
 } else if (
-  students.some(({ cookie, csrfToken, resultKey, blockedReason }) =>
+  warm.some(({ cookie, csrfToken, resultKey, blockedReason }) =>
     typeof cookie !== "string" || !cookie || (quiz ? !csrfToken : !resultKey && !blockedReason)) ||
-  new Set(students.map(({ cookie }) => cookie)).size !== count
+  new Set(warm.map(({ cookie }) => cookie)).size !== warm.length
 ) throw new Error("Supply a distinct authenticated session per student.");
 
 const root = base.href.replace(/\/$/, "");
@@ -162,7 +166,21 @@ if (login) {
   const route = "/students/me/quizzes/" + fixture.quizId;
   const disconnect = process.env.PERF_QUIZ_DISCONNECT === "1";
   const attempts = new Map();
+  const coldSet = new Set(cold);
+  const signIns = [];
   await phase("quiz-start", students, 30_000, async (student) => {
+    if (coldSet.has(student)) {
+      const started = performance.now();
+      const { studentCode, password } = student.coldLogin;
+      const auth = await request({}, "/auth/student/login", { studentCode, password });
+      signIns.push(performance.now() - started);
+      const tokens = auth.cookies.map((cookie) => cookie.split(";")[0]);
+      student.cookie = tokens.join("; ");
+      student.csrfToken = tokens.find((token) => token.startsWith("csrf_token="))?.slice(11);
+      if (auth.status !== 200 || String(auth.data?.user?._id) !== student.id ||
+          !student.csrfToken || !tokens.some((token) => token.startsWith("access_token=")))
+        return { status: auth.status, ok: false };
+    }
     const clientId = randomUUID();
     const { status, data } = await request(student, route + "/start", { clientId, attemptProtocol: 2 });
     if (status < 200 || status >= 300 || !data?.quiz?.questions?.length) return { status, ok: false };
@@ -172,6 +190,7 @@ if (login) {
     }));
     attempts.set(student.id, {
       answers,
+      attemptId: data.attemptId,
       startedAt: data.startedAt,
       expiresAt: Date.parse(data.expiresAt),
       revision: data.draftRevision ?? 0,
@@ -179,6 +198,9 @@ if (login) {
     });
     return { status, ok: !data.isResumed };
   });
+  if (signIns.length) console.log(JSON.stringify({
+    phase: "quiz-cold-login", attempts: signIns.length, p95Ms: percentile(signIns.sort((a,b) => a-b), 0.95),
+  }));
   if (attempts.size !== count || process.exitCode) throw new Error("Use a fresh quiz attempt for every student.");
 
   const disconnected = disconnect ? students.filter((_, index) => index % 20 === 0) : [];
@@ -189,6 +211,8 @@ if (login) {
     throw new Error("The synthetic quiz needs a longer duration for draft and submit bursts.");
   }
 
+  const submitted = new Map();
+  let gradingDeadline;
   const stopBackground = new AbortController();
   const backgroundStats = new Map();
   async function repeat(label, milliseconds, entries, action) {
@@ -259,9 +283,17 @@ if (login) {
     await wait(Math.max(0, earliest - Date.now() - burst - 3000));
     await phase("quiz-submit", online, burst, async (student) => {
       const { answers, startedAt, revision, clientId } = attempts.get(student.id);
-      const { status, data } = await request(student, route + "/submit", { answers, startedAt, clientId, draftRevision: revision });
-      return { status, ok: status >= 200 && status < 300 && Boolean(data?.submittedAt) };
+      const { status, data } = await request(student, route + (receipts ? "/submit?receipt=1" : "/submit"), {
+        answers, startedAt, clientId, draftRevision: revision,
+      });
+      const ok = Boolean(data?.submittedAt) && (receipts
+        ? status === 202 && data.state === "processing" && data.attemptId === attempts.get(student.id).attemptId &&
+          data.score === undefined && data.answers === undefined
+        : status >= 200 && status < 300 && status !== 202);
+      if (ok) submitted.set(student.id, data.submittedAt);
+      return { status, ok };
     });
+    gradingDeadline = Date.now() + 120_000;
   } finally {
     stopBackground.abort();
     await Promise.all(background);
@@ -271,6 +303,25 @@ if (login) {
     }
   }
 
+  if (receipts && submitted.size) {
+    let pending = online.filter((student) => submitted.has(student.id));
+    while (pending.length && Date.now() + 10_000 < gradingDeadline) {
+      const round = pending;
+      pending = [];
+      await Promise.all(round.map(async (student, index) => {
+        await wait(index * 8_000 / round.length);
+        try {
+          const { status, data } = await request(student, route + "/submission?receipt=1", undefined,
+            AbortSignal.timeout(Math.max(1, gradingDeadline - Date.now())));
+          if (status === 200 && data?.state !== "processing" && data?.submittedAt === submitted.get(student.id)) return;
+        } catch { /* Verify unresolved receipts again before the deadline. */ }
+        pending.push(student);
+      }));
+      if (pending.length) await wait(2_000);
+    }
+    console.log(JSON.stringify({ phase: "quiz-grading", pending: pending.length, elapsedMs: Date.now() - gradingDeadline + 120_000 }));
+    if (pending.length) process.exitCode = 1;
+  }
   if (disconnect) {
     const lastExpiry = Math.max(...expiryTimes);
     await wait(Math.max(0, lastExpiry + 60_000 - Date.now()));

@@ -26,6 +26,7 @@ import {
 } from '@/features/metrics/api';
 import { LockedAccountsModal } from './locked-accounts-modal';
 import { HttpTrafficCard, HttpTrafficDiagnostics } from '@/features/metrics/http-traffic';
+import { RedisPanel } from '@/features/metrics/redis-panel';
 import { ExamPerformance } from '@/features/metrics/exam-performance';
 import { DriverDiagnosticsPanel } from '@/features/metrics/driver-diagnostics';
 import { UnifiedPerformanceTables } from '@/features/metrics/unified-tables';
@@ -128,7 +129,7 @@ export default function AdminMetricsPage() {
   const dir = isAr ? 'rtl' : 'ltr';
   const dateLocale = isAr ? 'ar-EG' : 'en-GB';
 
-  const [refreshInterval, setRefreshInterval] = useState<number>(5000);
+  const [refreshInterval, setRefreshInterval] = useState<number>(15000);
   const [trafficWindow, setTrafficWindow] = useState<TrafficWindow>('5m');
   const [copiedUrl, setCopiedUrl] = useState(false);
 
@@ -368,8 +369,6 @@ export default function AdminMetricsPage() {
               </Card>
             </motion.div>
           </div>
-
-          <ExamPerformance data={data} isAr={isAr} />
 
           {/* ─── ROW 2: Security & Academic Telemetry ─── */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -667,7 +666,7 @@ export default function AdminMetricsPage() {
                             data.infrastructure?.redis === 'online' ? 'bg-emerald-400' : 'bg-amber-400',
                           )}
                         />
-                        {data.infrastructure?.redis === 'online' ? 'Redis Online' : 'Inline Fallback'}
+                        {data.infrastructure?.redis === 'online' ? 'Redis Online' : data.infrastructure?.redis === 'disabled' ? 'Cache L1' : 'Redis unavailable'}
                       </Badge>
                       <Badge variant="outline" className="rounded-squircle text-[10px] text-teal-400 border-teal-500/30 font-mono">
                         {data.cache?.effectiveDriver === 'hybrid'
@@ -683,11 +682,9 @@ export default function AdminMetricsPage() {
                   <div className={TILE_CLASS}>
                     <span className="text-muted-foreground block text-[11px]">{isAr ? 'طوابير Redis / BullMQ' : 'Redis Queue / BullMQ'}</span>
                     <div className="flex items-center gap-2">
-                      <span className={`inline-block h-2 w-2 rounded-full ${data.infrastructure?.redis === 'online' ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                      <span className={`inline-block h-2 w-2 rounded-full ${data.quizQueue ? 'bg-emerald-400' : 'bg-amber-400'}`} />
                       <span className="font-mono text-xs font-bold text-foreground">
-                        {data.infrastructure?.redis === 'online'
-                          ? isAr ? 'متصل (Distributed)' : 'Online (Redis)'
-                          : isAr ? 'داخلي (Inline Fallback)' : 'Inline Fallback'}
+                        {data.quizQueue ? isAr ? 'متصل' : 'Online' : isAr ? 'غير متاح' : 'Unavailable'}
                       </span>
                     </div>
                   </div>
@@ -721,7 +718,7 @@ export default function AdminMetricsPage() {
                         {data.cache?.itemCount ?? 0}
                       </span>
                       <span className="text-[10px] text-muted-foreground">
-                        {data.cache?.redisConnected ? '(Redis Connected)' : '(Quota Safe)'}
+                        {data.cache?.redisConnected ? '(Redis Connected)' : '(L2 unavailable)'}
                       </span>
                     </div>
                   </div>
@@ -789,6 +786,8 @@ export default function AdminMetricsPage() {
           </div>
 
           <HttpTrafficDiagnostics traffic={data.traffic} isAr={isAr} />
+          <RedisPanel snapshot={data.redis} isAr={isAr} refresh={refreshInterval} />
+          <ExamPerformance data={data} isAr={isAr} />
           <DriverDiagnosticsPanel data={data.database.driverDiagnostics} isAr={isAr} />
           <UnifiedPerformanceTables data={data} isAr={isAr} />
 

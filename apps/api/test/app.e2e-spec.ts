@@ -214,6 +214,41 @@ describe('API authentication and session boundaries (isolated MongoDB)', () => {
       .set('x-csrf-token', auth.csrf);
   }
 
+  it('restricts Redis monitoring to administrators', async () => {
+    const server = app!.getHttpServer();
+    const path = '/api/admin/metrics/redis';
+    await request(server).get(path).expect(401);
+    const student = await login();
+    await request(server)
+      .get(path + '/connections')
+      .set('Cookie', student.cookie)
+      .expect(403);
+    const auth = await request(server)
+      .post('/api/auth/admin/login')
+      .set('Origin', origin)
+      .send({ email: accounts.get('admin')!.identifier, password })
+      .expect(200);
+    const cookie = (auth.headers['set-cookie'] as unknown as string[])
+      .map((value) => value.split(';')[0])
+      .join('; ');
+    for (const route of [
+      'redis',
+      'redis/connections',
+      'redis/memory',
+      'queues',
+      'workers',
+    ]) {
+      await request(server)
+        .get('/api/admin/metrics/' + route)
+        .set('Cookie', cookie)
+        .expect(200);
+    }
+    await request(server)
+      .get(path + '/history?field=bad&range=5m')
+      .set('Cookie', cookie)
+      .expect(400);
+  });
+
   it('boots with /api/health returning ok', async () => {
     await request(app!.getHttpServer())
       .get('/api/health')

@@ -23,6 +23,7 @@ export const EXAM_STAGE_ROUTES = [
   EXAM_PERFORMANCE_ROUTES.studentLogin,
   EXAM_PERFORMANCE_ROUTES.staffLogin,
   EXAM_PERFORMANCE_ROUTES.quizStart,
+  EXAM_PERFORMANCE_ROUTES.quizDraft,
   EXAM_PERFORMANCE_ROUTES.quizSubmit,
 ] as const;
 

@@ -1,0 +1,13 @@
+# Compatibility overlay. Both roles are now part of docker-compose.prod.yml.
+services:
+  worker:
+    environment:
+      WORKER_ROLE: general
+  quiz-worker:
+    environment:
+      WORKER_ROLE: quiz
+      QUEUE_QUIZ_CONCURRENCY: ${QUEUE_QUIZ_CONCURRENCY:-4}
+    deploy:
+      resources:
+        limits:
+          memory: 1024m

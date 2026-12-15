@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
+import { LatencyWindow } from '../redis/redis-observation';
+import { redisUrl } from '../redis/redis-config';
 import { Subject } from 'rxjs';
 
 export type RealtimeTopic =
@@ -15,20 +17,18 @@ export class RealtimeBus implements OnModuleDestroy {
   private readonly subject = new Subject<RealtimeTopic | 'resync'>();
   private readonly redisUrl?: string;
   private readonly channel: string;
+  readonly latency = new LatencyWindow();
   private publisher?: Redis;
   private subscriber?: Redis;
 
   constructor(config: ConfigService) {
-    this.redisUrl =
-      config.get<string>('REDIS_URL') ||
-      config.get<string>('UPSTASH_REDIS_URL') ||
-      config.get<string>('BULLMQ_REDIS_URL');
+    this.redisUrl = redisUrl('realtime', config);
     this.channel = `student-portal:${config.get<string>('NODE_ENV', 'development')}:realtime:v1`;
   }
 
   listen() {
     if (this.redisUrl && !this.subscriber) {
-      const subscriber = this.createClient(this.redisUrl);
+      const subscriber = this.createClient(this.redisUrl, 'subscriber');
       this.subscriber = subscriber;
       subscriber.on('message', (channel, data) => {
         if (channel !== this.channel) return;
@@ -66,7 +66,7 @@ export class RealtimeBus implements OnModuleDestroy {
     this.subject.next(topic);
     if (!this.redisUrl) return;
     if (!this.publisher) {
-      this.publisher = this.createClient(this.redisUrl);
+      this.publisher = this.createClient(this.redisUrl, 'publisher');
       this.publisher.on('ready', () => this.publishToRedis('resync'));
     }
     if (this.publisher.status === 'ready') this.publishToRedis(topic);
@@ -79,13 +79,23 @@ export class RealtimeBus implements OnModuleDestroy {
   }
 
   private publishToRedis(topic: RealtimeTopic | 'resync') {
+    const start = performance.now();
     void this.publisher
       ?.publish(this.channel, JSON.stringify({ origin: this.origin, topic }))
+      .then(() => this.latency.observe(start))
       .catch(() => undefined);
   }
 
-  private createClient(url: string) {
+  snapshot() {
+    return {
+      publisher: this.publisher?.status ?? 'idle',
+      subscriber: this.subscriber?.status ?? 'idle',
+    };
+  }
+
+  private createClient(url: string, role: string) {
     const client = new Redis(url, {
+      connectionName: 'portal-realtime-' + role,
       connectTimeout: 5_000,
       commandTimeout: 2_000,
       enableOfflineQueue: false,

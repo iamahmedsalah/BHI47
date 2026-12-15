@@ -332,7 +332,24 @@ function TakeQuizModal({
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState('');
-  const [submissionResult, setSubmissionResult] = useState<SubmitQuizResult | null>(null);
+  const [receipt, setSubmissionResult] = useState<SubmitQuizResult | null>(null);
+  const processing = receipt?.state === 'processing';
+  const [receiptDelay] = useState(() => 12_000 + Math.floor(Math.random() * 6_000));
+  const grade = useQuery({
+    queryKey: ['quiz-grade', studentId, quizId, receipt?.attemptId],
+    queryFn: ({ signal }) => getMyQuizSubmission(quizId!, signal),
+    enabled: Boolean(open && quizId && processing),
+    initialData: processing ? receipt : undefined,
+    staleTime: 10_000,
+    refetchInterval: ({ state }) => !state.data || state.data.state === 'processing' ? receiptDelay : false,
+    refetchIntervalInBackground: false,
+    retry: false,
+    gcTime: 0,
+  });
+  const submissionResult = processing && grade.data ? grade.data : receipt;
+  useRealtime(submissionResult?.state === 'processing' ? 'student-quizzes' : null, () => {
+    void grade.refetch({ cancelRefetch: false });
+  }, 2_000);
   const [terminatedByExit, setTerminatedByExit] = useState(false);
   const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [clientId] = useState(() => crypto.randomUUID());
@@ -605,7 +622,9 @@ function TakeQuizModal({
       submittedRef.current = true;
       setSubmissionResult(res);
       toast.success(
-        isAr
+        res.state === 'processing'
+          ? (isAr ? 'تم استلام إجاباتك بنجاح وجارٍ التصحيح' : 'Answers received. Grading is in progress.')
+          : isAr
           ? 'تم تسليم الاختبار وتصحيحه بنجاح'
           : 'Quiz submitted and graded successfully',
       );
@@ -909,7 +928,9 @@ function TakeQuizModal({
                     <span>{isAr ? 'حالة النتيجة والدرجات' : 'Results & Scores Status'}</span>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    {isAr
+                    {submissionResult.state === 'processing'
+                      ? (isAr ? 'تم استلام إجاباتك بنجاح وجارٍ التصحيح. يمكنك إغلاق هذه النافذة بأمان.' : 'Answers received. Grading is in progress. You can safely close this window.')
+                      : isAr
                       ? 'تم تسجيل وحفظ جميع إجاباتك بنجاح في النظام. سيتم إعلان وإظهار نتيجتك ودرجاتك فور اعتمادها ونشرها من قبل أستاذ المقرر.'
                       : 'All your answers were recorded and saved in the system. Your results and scores will be visible once reviewed and published by your instructor.'}
                   </p>
@@ -1811,21 +1832,23 @@ export default function StudentQuizzesPage() {
   const onlineQuizzesQuery = useQuery({
     queryKey: onlineQuizKey,
     queryFn: ({ signal }) => getStudentQuizzesWithTiming(signal),
-    refetchOnWindowFocus: 'always',
-    refetchOnReconnect: 'always',
-    refetchInterval: watchQuizList ? (connected ? 60_000 : 30_000) : false,
+    enabled: !takingQuizId,
+    refetchOnWindowFocus: !takingQuizId,
+    refetchOnReconnect: !takingQuizId,
+    refetchInterval: watchQuizList ? (connected ? 180_000 : 30_000) : false,
   });
 
   // 2. Fetch past uploaded excel quiz scores
   const historyQuery = useQuery({
     queryKey: ['student-quizzes-history'],
+    enabled: !takingQuizId,
     queryFn: async () => {
       const res = await api.get<CourseQuiz[]>('/students/me/course-quizzes');
       return res.data;
     },
   });
 
-  const lastBoundaryTime = useQuizReleaseRefresh(onlineQuizzesQuery.data, onlineQuizzesQuery.refetch, true);
+  const lastBoundaryTime = useQuizReleaseRefresh(takingQuizId ? undefined : onlineQuizzesQuery.data, onlineQuizzesQuery.refetch, true);
   const studentSnapshot = onlineQuizzesQuery.data;
   const quizClockOffset = studentSnapshot ? Date.parse(studentSnapshot.serverTime) - studentSnapshot.receivedAt : 0;
   const onlineQuizzes = useMemo(() => (studentSnapshot?.quizzes ?? []).map((quiz) => {

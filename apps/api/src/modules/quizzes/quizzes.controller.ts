@@ -205,19 +205,26 @@ export class QuizzesController {
   @Post('students/me/quizzes/:id/submit')
   @Roles('student')
   @ApiOperation({
-    summary: 'Submit answers for a quiz and get instant automated grading',
+    summary:
+      'Submit answers. With receipt=1 the server may acknowledge durable storage with HTTP 202.',
   })
   async submitQuiz(
     @Param('id') quizId: string,
     @CurrentUser('_id') studentUserId: string,
     @Body() dto: SubmitQuizDto,
+    @Query('receipt') receipt: string | undefined,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.quizzesService.submitQuiz(
+    const result = await this.quizzesService.submitQuiz(
       quizId,
       studentUserId,
       dto,
       getRequestQueryContext()?.request.receivedAt,
+      receipt === '1',
     );
+    if ('state' in result && result.state === 'processing')
+      response.status(HttpStatus.ACCEPTED);
+    return result;
   }
 
   @Get('students/me/quizzes/:id/submission')
@@ -226,8 +233,13 @@ export class QuizzesController {
   async getMyQuizSubmission(
     @Param('id') quizId: string,
     @CurrentUser('_id') studentUserId: string,
+    @Query('receipt') receipt?: string,
   ) {
-    return this.quizzesService.getMyQuizSubmission(quizId, studentUserId);
+    return this.quizzesService.getMyQuizSubmission(
+      quizId,
+      studentUserId,
+      receipt === '1',
+    );
   }
 
   @Get('students/me/quizzes/:id/review')

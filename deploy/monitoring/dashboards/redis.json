@@ -1,0 +1,391 @@
+{
+  "title": "Portal · Local Redis",
+  "uid": "portal-redis",
+  "schemaVersion": 40,
+  "version": 1,
+  "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Availability",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_up",
+          "legendFormat": "Availability"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Memory",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"server\",field=~\"usedBytes|peakBytes|maxBytes\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Connections",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"server\",field=~\"clients|blocked\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Commands per second",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"server\",field=~\"ops\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Redis round trip",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"ping\",field=~\"p50|p95|p99\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Worker heartbeat age",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"quiz|general\",field=~\"ageMs\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Quiz queue",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 21
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"quiz-queue\",field=~\"wait|active|delayed|failed\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Wait for grading",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 21
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"server|quiz-queue\",field=~\"pendingMs|oldestWaitingMs\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Network",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "KBs"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"server\",field=~\"inKbps|outKbps\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "CPU and hit rate",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 28
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"server\",field=~\"cpuPercent|hitPercent\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Quiz jobs / second",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 35
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(student_portal_redis_snapshot{scope=\"quiz-quiz-queue\",field=\"completed\"}[2m]))",
+          "legendFormat": "Quiz jobs / second"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Clients per service",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 35
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "student_portal_redis_snapshot{scope=~\"connections\",field=~\".+\"}",
+          "legendFormat": "{{scope}} · {{field}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Container memory",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 0,
+        "y": 42
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "portal_container_memory_bytes",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Container CPU",
+      "type": "timeseries",
+      "datasource": {
+        "uid": "portal",
+        "type": "prometheus"
+      },
+      "gridPos": {
+        "w": 12,
+        "h": 7,
+        "x": 12,
+        "y": 42
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "portal_container_cpu_percent",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    }
+  ]
+}

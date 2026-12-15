@@ -142,9 +142,21 @@ export class AuthSessionService {
     }
     const metadata = await measureDatabaseStage(
       'auth.login.session.metadata',
-      async () => this.metadata?.resolve(req),
+      async () => this.metadata?.resolve(req, true),
     );
     await this.sessionStore.register(claims, metadata);
+    const store = this.sessionStore;
+    if (metadata?.ip && this.metadata?.enrichLogin) {
+      const ip = metadata.ip;
+      void this.metadata
+        .enrichLogin(metadata)
+        .then(async (location) => {
+          if (location) await store.saveLocation(claims, ip, location);
+        })
+        .catch(() => {
+          // Optional metadata must never prevent sign-in or revive a revoked session.
+        });
+    }
     const maxAge = Math.max(0, claims.exp * 1000 - Date.now());
     res.cookie('access_token', token, {
       ...this.getCookieOptions(true),

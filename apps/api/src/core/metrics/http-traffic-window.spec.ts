@@ -1,5 +1,21 @@
 import { HttpTrafficWindow, classifyHttpOutcome } from './http-traffic-window';
 
+it('reports query statistics for the local window including zero-query responses', () => {
+  let now = 60_000;
+  const traffic = new HttpTrafficWindow(() => now);
+  for (const count of [0, 4, 8])
+    traffic.record('GET', '/', 200, 0.1, 'success', undefined, count);
+  expect(traffic.summary('5m')).toMatchObject({
+    avgDbQueries: 4,
+    p95DbQueries: 8,
+  });
+  now += 360_000;
+  expect(traffic.summary('5m')).toMatchObject({
+    avgDbQueries: null,
+    p95DbQueries: null,
+  });
+});
+
 describe('window traffic semantics', () => {
   it('aggregates per-route stage timings and outcomes in the selected window', () => {
     let now = 0;

@@ -179,6 +179,7 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
 
   // Academic Domain Metrics
   public readonly activeQuizAttemptsGauge: Gauge<string>;
+  public readonly quizAdmissionTransactions: Counter<string>;
   public readonly quizzesSubmittedTotal: Counter<string>;
   public readonly excelRowsImportedTotal: Counter<string>;
 
@@ -423,6 +424,13 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
       registers: [this.registry],
     });
 
+    this.quizAdmissionTransactions = new Counter({
+      name: 'student_portal_quiz_admission_transactions_total',
+      help: 'Quiz admission transaction executions including MongoDB retries',
+      labelNames: ['kind'],
+      registers: [this.registry],
+    });
+
     // Academic: Excel Rows Imported
     this.excelRowsImportedTotal = new Counter({
       name: 'student_portal_excel_rows_imported_total',
@@ -484,6 +492,7 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getMetrics(): Promise<string> {
+    await this.readActiveAttempts();
     return this.registry.metrics();
   }
 
@@ -681,6 +690,7 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
       examStageRoutes.has(`${normalizedMethod} ${route}`)
         ? context.stages
         : undefined,
+      context.count,
     );
     if (seconds >= 0.5) {
       this.recentSlowRequests.unshift({
@@ -810,7 +820,55 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     this.incrementLabel(this.excelImportsByType, type, count);
   }
 
+  // Workers finalize in a different process. Sample only active attempts via
+  // the status index and share one bounded read between scrapes and dashboards.
+  private attemptSnapshot?: {
+    expires: number;
+    result: Promise<{
+      active: number;
+      pending: number;
+      oldest: Date | null;
+    } | null>;
+  };
+
+  readActiveAttempts() {
+    const connection = ConnectionHolder.connection || mongoose.connection;
+    if (!connection?.db || Number(connection.readyState) !== 1)
+      return Promise.resolve(null);
+    if (!this.attemptSnapshot || this.attemptSnapshot.expires <= Date.now()) {
+      const result = connection.db
+        .collection('quiz_attempts')
+        .aggregate<{ active: number; pending: number; oldest: Date | null }>(
+          [
+            { $match: { status: 'in_progress' } },
+            {
+              $group: {
+                _id: null,
+                active: { $sum: 1 },
+                pending: {
+                  $sum: { $cond: ['$finalization.receivedAt', 1, 0] },
+                },
+                oldest: { $min: '$finalization.receivedAt' },
+              },
+            },
+          ],
+          { maxTimeMS: 1000 },
+        )
+        .toArray()
+        .then(([row]) => {
+          const snapshot = row ?? { active: 0, pending: 0, oldest: null };
+          this.activeQuizAttempts = snapshot.active;
+          this.activeQuizAttemptsGauge.set(snapshot.active);
+          return snapshot;
+        })
+        .catch(() => null);
+      this.attemptSnapshot = { result, expires: Date.now() + 15_000 };
+    }
+    return this.attemptSnapshot.result;
+  }
+
   async getSummary(window: TrafficWindow = '5m') {
+    const attempts = this.readActiveAttempts();
     const trafficPromise = this.getTraffic(window);
     const memory = process.memoryUsage();
     const uptimeSec = Math.floor(process.uptime());
@@ -828,6 +886,7 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    const attemptStats = await attempts;
     const avgLatencyMs =
       this.totalHttpRequests > 0
         ? Math.round(this.totalHttpDurationMs / this.totalHttpRequests)
@@ -1025,7 +1084,9 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
       infrastructure: {
         redis: this.cacheService?.getHealth().redisConnected
           ? 'online'
-          : 'inline_fallback',
+          : this.cacheService?.getHealth().effectiveDriver === 'memory'
+            ? 'disabled'
+            : 'unavailable',
         firebase: process.env.FIREBASE_PROJECT_ID ? 'online' : 'disabled',
       },
       cache: this.cacheService
@@ -1063,7 +1124,11 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
         antiCheatByReason: this.toLabelCounts(this.antiCheatByReason),
       },
       academic: {
-        activeQuizAttempts: this.activeQuizAttempts,
+        activeQuizAttempts: attemptStats?.active ?? this.activeQuizAttempts,
+        pendingQuizAttempts: attemptStats?.pending ?? null,
+        oldestPendingQuizMs: attemptStats?.oldest
+          ? Math.max(0, Date.now() - attemptStats.oldest.getTime())
+          : null,
         quizzesSubmitted: this.quizzesSubmitted,
         quizzesPassed: this.quizzesPassed,
         quizzesFailed: this.quizzesFailed,

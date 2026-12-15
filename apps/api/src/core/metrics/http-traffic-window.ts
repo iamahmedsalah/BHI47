@@ -67,6 +67,8 @@ export interface TrafficStat extends LatencyStat {
   statuses: Record<string, number>;
   outcomes: Partial<Record<HttpOutcome, number>>;
   stages?: Map<string, LatencyStat>;
+  queries?: Map<number, number>;
+  querySum?: number;
 }
 const emptyLatency = (): LatencyStat => ({
   count: 0,
@@ -95,6 +97,12 @@ function mergeLatency(target: LatencyStat, source: LatencyStat) {
 
 function merge(target: TrafficStat, source: TrafficStat) {
   mergeLatency(target, source);
+  if (source.queries) {
+    const queries = (target.queries ??= new Map());
+    for (const [value, count] of source.queries)
+      queries.set(value, (queries.get(value) ?? 0) + count);
+    target.querySum = (target.querySum ?? 0) + (source.querySum ?? 0);
+  }
   for (const [key, count] of Object.entries(source.statuses))
     target.statuses[key] = (target.statuses[key] ?? 0) + count;
   for (const [key, count] of Object.entries(source.outcomes)) {
@@ -122,6 +130,17 @@ export function trafficPercentile(
     below += count;
   }
   return null;
+}
+
+function summarizeQueries(stat: TrafficStat) {
+  const counts = [...(stat.queries ?? [])].sort(([a], [b]) => a - b);
+  const n = counts.reduce((sum, [, count]) => sum + count, 0);
+  let rank = Math.ceil(0.95 * n);
+  const p95 = counts.find(([, count]) => (rank -= count) <= 0)?.[0];
+  return {
+    avgDbQueries: n ? (stat.querySum ?? 0) / n : null,
+    p95DbQueries: p95 !== undefined && p95 <= 80 ? p95 : null,
+  };
 }
 
 export function summarizeTraffic(stat: TrafficStat, seconds: number) {
@@ -180,6 +199,7 @@ export class HttpTrafficWindow {
     seconds: number,
     outcome: HttpOutcome,
     stages?: Iterable<readonly [string, { durationSeconds: number }]>,
+    queryCount?: number,
   ) {
     const minute = Math.floor(this.now() / 60000) * 60000;
     for (const time of this.minutes.keys())
@@ -190,6 +210,12 @@ export class HttpTrafficWindow {
     const stat = routes.get(key) ?? empty();
     routes.set(key, stat);
     observeLatency(stat, seconds);
+    if (queryCount !== undefined) {
+      const counts = (stat.queries ??= new Map());
+      const value = Math.min(queryCount, 81);
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+      stat.querySum = (stat.querySum ?? 0) + queryCount;
+    }
     stat.statuses[status] = (stat.statuses[status] ?? 0) + 1;
     stat.outcomes[outcome] = (stat.outcomes[outcome] ?? 0) + 1;
     for (const [name, stage] of stages ?? []) {
@@ -230,6 +256,7 @@ export class HttpTrafficWindow {
       observedSeconds: seconds,
       resolutionSeconds: 60,
       ...summarizeTraffic(total, seconds),
+      ...summarizeQueries(total),
       routes: [...routes]
         .map(([route, stat]) => ({
           route,

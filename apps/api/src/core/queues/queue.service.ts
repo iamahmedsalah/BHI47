@@ -7,6 +7,13 @@ import {
 import { Queue, Worker } from 'bullmq';
 import type { Job, JobsOptions } from 'bullmq';
 import type { RedisOptions } from 'ioredis';
+import { LatencyWindow } from '../redis/redis-observation';
+import {
+  heartbeatKey,
+  monitorEnabled,
+  processName,
+  redisUrl as resolveRedisUrl,
+} from '../redis/redis-config';
 import { MetricsService } from '../metrics/metrics.service';
 
 const CONCURRENCY = {
@@ -15,7 +22,8 @@ const CONCURRENCY = {
   'quiz-queue': ['QUEUE_QUIZ_CONCURRENCY', 2],
   'rag-ingestion': ['QUEUE_RAG_CONCURRENCY', 1],
 } as const;
-type QueueName = keyof typeof CONCURRENCY;
+export type QueueName = keyof typeof CONCURRENCY;
+export const queueNames = Object.keys(CONCURRENCY) as QueueName[];
 
 export interface QueueBacklog {
   counts: Record<string, number>;
@@ -35,8 +43,13 @@ export class QueueUnavailableError extends Error {
 @Injectable()
 export class QueueService implements OnApplicationShutdown {
   private readonly logger = new Logger(QueueService.name);
+  readonly latency = new LatencyWindow();
   private readonly connection = this.buildRedisConnection();
   private readonly queues = new Map<QueueName, Queue>();
+  private readonly isolation =
+    process.env.NODE_ENV === 'test' && process.env.QUEUE_TEST_PREFIX
+      ? { prefix: process.env.QUEUE_TEST_PREFIX }
+      : {};
   private readonly workers = new Map<QueueName, Worker>();
   private readonly events = new Map<string, number>();
   private quizBacklogCache?: {
@@ -84,6 +97,7 @@ export class QueueService implements OnApplicationShutdown {
 
     try {
       const queue = this.getQueue(queueName);
+      const start = performance.now();
       const job = await this.withDeadline(() =>
         queue.add(jobName, data, {
           attempts: 3,
@@ -93,6 +107,7 @@ export class QueueService implements OnApplicationShutdown {
           ...options,
         }),
       );
+      this.latency.observe(start);
       this.count(queueName, 'queued');
       return { queued: true as const, jobId: job.id };
     } catch (cause) {
@@ -115,7 +130,12 @@ export class QueueService implements OnApplicationShutdown {
       throw new Error(`${key} must be an integer between 1 and 32`);
     }
     const worker = new Worker<T>(queueName, processor, {
-      connection: { ...this.connection, maxRetriesPerRequest: null },
+      ...this.isolation,
+      connection: {
+        ...this.connection,
+        connectionName: processName(),
+        maxRetriesPerRequest: null,
+      },
       concurrency,
     });
     const recordDuration = (job?: Job<T>) => {
@@ -163,6 +183,19 @@ export class QueueService implements OnApplicationShutdown {
     );
   }
 
+  async heartbeat(role: string, healthy: boolean, timestamp: number) {
+    if (!monitorEnabled() || !this.workers.size) return;
+    const queue = this.getQueue(this.workers.keys().next().value!);
+    await this.withDeadline(async () => {
+      const client = await queue.getBackend().client;
+      await client.set(
+        heartbeatKey(role),
+        JSON.stringify({ healthy, timestamp, events: this.eventCounts() }),
+        { PX: 90000 },
+      );
+    });
+  }
+
   getQuizBacklog() {
     if (!this.connection) return Promise.resolve(null);
     const now = Date.now();
@@ -175,7 +208,7 @@ export class QueueService implements OnApplicationShutdown {
     return this.quizBacklogCache.result;
   }
 
-  private async readBacklog(name: QueueName): Promise<QueueBacklog> {
+  async readBacklog(name: QueueName): Promise<QueueBacklog> {
     const queue = this.getQueue(name);
     const [counts, oldest] = await this.withDeadline(() =>
       Promise.all([
@@ -237,8 +270,10 @@ export class QueueService implements OnApplicationShutdown {
     if (existing) return existing;
     if (!this.connection) throw new QueueUnavailableError('unavailable');
     const queue = new Queue(name, {
+      ...this.isolation,
       connection: {
         ...this.connection,
+        connectionName: processName() + '-queue',
         connectTimeout: 2000,
         commandTimeout: 2000,
         enableOfflineQueue: false,
@@ -259,10 +294,7 @@ export class QueueService implements OnApplicationShutdown {
   }
 
   private buildRedisConnection(): RedisOptions | undefined {
-    const redisUrl =
-      process.env.REDIS_URL ||
-      process.env.UPSTASH_REDIS_URL ||
-      process.env.BULLMQ_REDIS_URL;
+    const redisUrl = resolveRedisUrl('queue');
     if (!redisUrl) {
       if (process.env.QUEUE_REQUIRED === 'true')
         throw new Error('Queue requires REDIS_URL');

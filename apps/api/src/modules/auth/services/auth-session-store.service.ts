@@ -151,6 +151,35 @@ export class AuthSessionStore {
     }
   }
 
+  async saveLocation(
+    claims: SessionClaims,
+    ip: string,
+    location: Partial<SessionMetadata>,
+  ) {
+    const { country, latitude, longitude, isp, locationSource } = location;
+    await this.records.updateOne(
+      {
+        _id: this.key(claims, ''),
+        userId: claims.sub,
+        ip,
+        tokenVersion: claims.tokenVersion ?? 0,
+        revokedAt: null,
+        expiresAt: { $gt: new Date() },
+        locationSource: { $exists: false },
+      },
+      {
+        $set: {
+          location: location.location,
+          country,
+          latitude,
+          longitude,
+          isp,
+          locationSource,
+        },
+      },
+    );
+  }
+
   async refreshMetadata(
     claims: SessionClaims,
     metadata?: SessionMetadata,

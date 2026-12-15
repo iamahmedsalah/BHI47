@@ -338,6 +338,9 @@ jobs:
           RESEND_API_KEY=re_ci_dummy_key
           REDIS_PASSWORD=ci-redis-password
           REDIS_URL=redis://:ci-redis-password@redis:6379
+          REDIS_CACHE_DB=0
+          REDIS_QUEUE_DB=1
+          CACHE_DRIVER=hybrid
           QUEUE_REQUIRED=true
           QUEUE_WORKERS_ENABLED=true
           RUN_STARTUP_TASKS=false
@@ -355,6 +358,14 @@ jobs:
         shell: bash
         run: |
           curl --fail --silent http://127.0.0.1:4000/api/health > /dev/null
+          for role in general quiz; do
+            for retry in {1..20}; do
+              heartbeat=$(docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T redis redis-cli -n 1 EXISTS "portal:worker:$role")
+              if [ "$heartbeat" = 1 ]; then break; fi
+              sleep 2
+            done
+            test "$heartbeat" = 1
+          done
           curl --fail --silent http://127.0.0.1:3000/ar/login > /dev/null
           docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T api node operations/materials/ci-storage-smoke.cjs write
           docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T api sh -c 'test ! -f dist/database/seed.js && test ! -f dist/database/reset-student-data.js'

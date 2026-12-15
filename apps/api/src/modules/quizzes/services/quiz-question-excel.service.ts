@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { isMainThread, Worker } from 'node:worker_threads';
+import { join } from 'node:path';
 import * as ExcelJS from 'exceljs';
 import { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
@@ -779,6 +781,39 @@ export class QuizQuestionExcelService {
     return rows;
   }
 
+  // Keep CPU-heavy XLSX generation off the API event loop, one report at a time.
+  private exportReady: Promise<void> = Promise.resolve();
+
+  private async generateInWorker(
+    args: Parameters<QuizQuestionExcelService['generateQuizAnalysisExcel']>,
+  ) {
+    const previous = this.exportReady;
+    let release!: () => void;
+    this.exportReady = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      type Result = Awaited<
+        ReturnType<QuizQuestionExcelService['generateQuizAnalysisExcel']>
+      >;
+      return await new Promise<Result>((resolve, reject) => {
+        const worker = new Worker(join(__dirname, 'quiz-analysis.worker.js'), {
+          workerData: args,
+        });
+        worker.once('message', (result: Result) =>
+          resolve({ ...result, buffer: Buffer.from(result.buffer) }),
+        );
+        worker.once('error', reject);
+        worker.once('exit', () =>
+          reject(new Error('Quiz export worker exited without a workbook')),
+        );
+      });
+    } finally {
+      release();
+    }
+  }
+
   async generateQuizAnalysisExcel(
     quiz: {
       title: string;
@@ -805,6 +840,60 @@ export class QuizQuestionExcelService {
     analytics?: QuizAnalytics,
     attempts?: QuizAttemptAnalysisRow[],
   ): Promise<{ buffer: Buffer; filename: string; contentType: string }> {
+    if (
+      isMainThread &&
+      typeof __filename === 'string' &&
+      __filename.endsWith('.js') &&
+      process.env.QUIZ_EXPORT_WORKER === 'true'
+    ) {
+      const {
+        title,
+        titleAr,
+        courseCode,
+        courseName,
+        courseNameAr,
+        totalMarks,
+        passingMarks,
+        durationMinutes,
+      } = quiz;
+      return this.generateInWorker([
+        {
+          title,
+          titleAr,
+          courseCode,
+          courseName,
+          courseNameAr,
+          totalMarks,
+          passingMarks,
+          durationMinutes,
+        },
+        submissions.map(
+          ({
+            studentCode,
+            studentName,
+            studentNameAr,
+            studentNameEn,
+            score,
+            totalMarks,
+            percentage,
+            isPassed,
+            submittedAt,
+          }) => ({
+            studentCode,
+            studentName,
+            studentNameAr,
+            studentNameEn,
+            score,
+            totalMarks,
+            percentage,
+            isPassed,
+            submittedAt,
+          }),
+        ),
+        analytics,
+        attempts,
+      ]);
+    }
     const workbook = new ExcelJS.Workbook();
     workbook.creator = 'BH47A Student Portal';
     workbook.created = new Date();

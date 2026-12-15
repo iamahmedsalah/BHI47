@@ -111,7 +111,7 @@ export class AuthSessionMetadataService {
 
   constructor(private readonly config: ConfigService) {}
 
-  async resolve(req?: Request): Promise<SessionMetadata> {
+  async resolve(req?: Request, deferLookup = false): Promise<SessionMetadata> {
     const onVercel = this.config.get<string>('VERCEL') === '1';
     // Express resolves req.ip using the configured proxy allowlist. Only Vercel's
     // own runtime may use its edge-overwritten IP and geolocation headers.
@@ -167,11 +167,28 @@ export class AuthSessionMetadataService {
     const cached = this.cache.get(ip);
     if (cached && cached.expires > Date.now())
       return { ...metadata, ...cached.value, ...edgeMetadata };
+    if (deferLookup) return { ...metadata, ...edgeMetadata };
     const value = await measureDatabaseStage(
       'auth.login.session.geoLookup',
       () => this.getLocation(ip),
     );
     return { ...metadata, ...value, ...edgeMetadata };
+  }
+
+  async enrichLogin(metadata: SessionMetadata) {
+    const { ip } = metadata;
+    if (
+      !ip ||
+      metadata.locationSource ||
+      !isPublicSessionIp(ip) ||
+      this.config.get<string>('SESSION_IP_LOOKUP_ENABLED', 'true') !== 'true'
+    )
+      return;
+    const cached = this.cache.get(ip);
+    if (cached && cached.expires > Date.now()) return;
+    if (this.lookups.size >= 32 && !this.lookups.has(ip)) return;
+    const result = await this.getLocation(ip);
+    if (result.locationSource) return result;
   }
 
   private getLocation(ip: string) {

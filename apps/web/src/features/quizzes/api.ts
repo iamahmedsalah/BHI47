@@ -210,6 +210,8 @@ export interface SubmitQuizPayload {
 }
 
 export interface SubmitQuizResult {
+  state?: 'processing';
+  attemptId?: string;
   message: string;
   score?: number;
   totalMarks: number;
@@ -451,13 +453,13 @@ export async function recordQuizExit(
 }
 
 export async function getMyQuizSubmission(quizId: string, signal: AbortSignal) {
-  const response = await api.get<SubmitQuizResult | null>(`/students/me/quizzes/${quizId}/submission`, { signal });
+  const response = await api.get<SubmitQuizResult | null>(`/students/me/quizzes/${quizId}/submission?receipt=1`, { signal });
   return response.data;
 }
 
 export async function submitQuiz(quizId: string, payload: SubmitQuizPayload) {
   const res = await api.post<SubmitQuizResult>(
-    `/students/me/quizzes/${quizId}/submit`,
+    `/students/me/quizzes/${quizId}/submit?receipt=1`,
     payload,
   );
   return res.data;

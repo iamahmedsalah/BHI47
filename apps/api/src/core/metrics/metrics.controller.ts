@@ -18,6 +18,7 @@ import { MetricsService } from './metrics.service';
 import { UsersService } from '../../modules/users/users.service';
 import type { AuthenticatedRequest } from '../../modules/auth/types/authenticated-request';
 import { TRAFFIC_WINDOWS, type TrafficWindow } from './http-traffic-window';
+import { RedisMonitor } from '../redis/redis-monitor.service';
 import { QueueService } from '../queues/queue.service';
 
 @Controller()
@@ -26,6 +27,7 @@ export class MetricsController {
     private readonly metricsService: MetricsService,
     private readonly usersService: UsersService,
     @Optional() private readonly queueService?: QueueService,
+    @Optional() private readonly redisMonitor?: RedisMonitor,
   ) {}
 
   /**
@@ -81,19 +83,61 @@ export class MetricsController {
   async getSummary(@Query('window') window = '5m') {
     if (!Object.hasOwn(TRAFFIC_WINDOWS, window))
       throw new BadRequestException('Unsupported metrics window');
+    const redis = this.redisMonitor?.read();
     const [summary, currentlyLockedAccounts, quizQueue] = await Promise.all([
       this.metricsService.getSummary(window as TrafficWindow),
       this.usersService.countLockedAccounts(),
-      this.queueService?.getQuizBacklog(),
+      redis && redis.state !== 'disabled'
+        ? redis.state === 'online'
+          ? redis.sample?.backlogs.find((q) => q.name === 'quiz-queue')?.backlog
+          : null
+        : this.queueService?.getQuizBacklog(),
     ]);
     return {
       ...summary,
       quizQueue,
+      redis,
       security: {
         ...summary.security,
         currentlyLockedAccounts,
       },
     };
+  }
+
+  @Roles('admin')
+  @Get('admin/metrics/redis/history')
+  getRedisHistory(
+    @Query('field') field: Parameters<RedisMonitor['history']>[0],
+    @Query('range') range: Parameters<RedisMonitor['history']>[1],
+  ) {
+    return this.redisMonitor!.history(field, range);
+  }
+
+  @Roles('admin')
+  @Get('admin/metrics/redis')
+  getRedis() {
+    return this.redisMonitor?.read();
+  }
+
+  @Roles('admin')
+  @Get([
+    'admin/metrics/redis/connections',
+    'admin/metrics/redis/memory',
+    'admin/metrics/queues',
+    'admin/metrics/workers',
+  ])
+  getRedisDetails(@Req() req: Request) {
+    const { state, sample } = this.redisMonitor!.read();
+    const field = req.path.split('/').filter(Boolean).pop();
+    const data =
+      field === 'connections'
+        ? sample?.connections
+        : field === 'memory'
+          ? sample?.memory
+          : field === 'queues'
+            ? sample?.backlogs
+            : sample?.workers;
+    return { state, at: sample?.at ?? null, data: data ?? null };
   }
 
   /**
