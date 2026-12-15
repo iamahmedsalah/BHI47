@@ -200,7 +200,7 @@ describe('Quiz Builder V2', () => {
     ).toThrow('Not enough mcq questions');
   });
 
-  it('keeps fixed order within sections and requires both types on publication', () => {
+  it('keeps fixed order within sections', () => {
     const questions = [
       question('tf', 0.25, 'true_false'),
       question('b', 1),
@@ -213,9 +213,45 @@ describe('Quiz Builder V2', () => {
       'a',
       'tf',
     ]);
-    expect(() =>
-      validateRandomization({ ...quiz, questions: [questions[0]] }),
-    ).toThrow('each type');
+  });
+
+  it.each(['mcq', 'true_false'] as const)(
+    'publishes fixed and random papers with only %s questions delivered',
+    (type) => {
+      const questions = [question('assigned', 1.25, type)];
+      const fixed = { presentationVersion: 2 as const, questions };
+      expect(validateRandomization(fixed)).toBe(1.25);
+      expect(selectAttemptQuestions(fixed)).toEqual(questions);
+
+      const random = {
+        ...fixed,
+        randomizeQuestions: true,
+        questions: [
+          ...questions,
+          question('ineligible', 0.5, type === 'mcq' ? 'true_false' : 'mcq'),
+        ],
+        deliveryQuotas: [{ type, count: 1, points: 1.25 }],
+      };
+      expect(validateRandomization(random)).toBe(1.25);
+      expect(selectAttemptQuestions(random)).toEqual(questions);
+      expect(() =>
+        validateRandomization({ ...random, deliveryQuotas: [] }),
+      ).toThrow('Deliver 1–50 questions');
+    },
+  );
+
+  it('requires 1–50 delivered questions regardless of type', () => {
+    const questions = Array.from({ length: 51 }, (_, index) =>
+      question(String(index), 1),
+    );
+    const quiz = { presentationVersion: 2 as const, questions };
+    expect(() => validateRandomization({ ...quiz, questions: [] })).toThrow(
+      'Deliver 1–50 questions',
+    );
+    expect(
+      validateRandomization({ ...quiz, questions: questions.slice(0, 50) }),
+    ).toBe(50);
+    expect(() => validateRandomization(quiz)).toThrow('Deliver 1–50 questions');
   });
 
   it('grades across the exact 3.625 boundary and keeps the legacy passing threshold', () => {

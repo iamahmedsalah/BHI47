@@ -362,14 +362,14 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
         message: `${label('Question', 'السؤال')} ${number} · ${issueMessages[issue.field]}` }] : [];
     }),
     ...(defaultMarkIssue ? [defaultMarkIssue] : []),
-    ...(!counts[0] || !counts[1] || totalCount > MAX_DELIVERED_QUESTIONS ? [{ step: 2, target: 'builder-delivery', message: label('Deliver 2–50 questions with both question types.', 'حدّد من سؤالين إلى ٥٠ سؤالًا من النوعين.') }] : []),
-    ...(draft.randomizeQuestions ? sections.flatMap(({ type, questions, invalidQuota, inputId, name, uniformMark }) => {
-      if (questions.length > 0 && uniformMark === undefined) return [{
+    ...(totalCount < 1 || totalCount > MAX_DELIVERED_QUESTIONS ? [{ step: 2, target: 'builder-delivery', message: label('Deliver 1–50 questions from one or both types.', 'حدّد من سؤال واحد إلى ٥٠ سؤالًا من نوع واحد أو النوعين.') }] : []),
+    ...(draft.randomizeQuestions ? sections.flatMap(({ type, questions, count, invalidQuota, inputId, name, uniformMark }) => {
+      if (count > 0 && questions.length > 0 && uniformMark === undefined) return [{
         step: 2, target: `builder-mark-default-${type}`,
         message: `${name} · ${label('Apply one mark to this type before publishing.', 'طبّق درجة موحّدة للنوع ده قبل النشر.')}`,
       }];
-      return invalidQuota && uniformMark !== undefined ? [{
-        step: 2, target: inputId,
+      return invalidQuota ? [{
+        step: 2, target: uniformMark === undefined ? `${inputId}-exclude` : inputId,
         message: `${name} · ${label('Check the draw count or apply marks again.', 'راجع عدد السحب أو طبّق الدرجة من جديد.')}`,
       }] : [];
     }) : []),
@@ -740,8 +740,8 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
                   </div>
                   {draft.randomizeQuestions && <>
                     <p className="text-sm text-muted-foreground">
-                      {label('Choose how many questions of each type each student gets from this quiz.',
-                        'حدّد كام سؤال من كل نوع يظهر لكل طالب من أسئلة الكويز.')}
+                      {label('Choose how many questions each student gets. Leave the count at 0 to skip a type.',
+                        'حدّد كام سؤال يظهر لكل طالب. سيب العدد ٠ للنوع اللي مش عايز تسحب منه.')}
                     </p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       {sections.map(({ type, questions, count, uniformMark, invalidQuota, name, inputId }) => {
@@ -779,6 +779,12 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
                                 ? label('Use Apply mark for this type to change its draw count.', 'اضغط «تطبيق الدرجة» للنوع ده علشان تغيّر عدد السحب.')
                                 : label('Add questions of this type first.', 'أضف أسئلة من النوع ده الأول.')}
                             </p>}
+                            {count > 0 && uniformMark === undefined && <Button id={`${inputId}-exclude`} size="sm" variant="outline" onClick={() => {
+                              setPreviousDrawCounts((counts) => ({ ...counts, [type]: undefined }));
+                              change({ deliveryQuotas: draft.deliveryQuotas.filter((quota) => quota.type !== type) });
+                            }}>
+                              {label('Exclude this type', 'استبعاد النوع من السحب')}
+                            </Button>}
                           </div>
                         </div>;
                       })}

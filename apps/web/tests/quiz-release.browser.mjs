@@ -1507,6 +1507,32 @@ try {
     await offlinePage.close();
   }
   studentImageAttempt = false;
+  for (const locale of ['ar', 'en']) {
+    const isAr = locale === 'ar';
+    reset(300_000);
+    settings = {
+      ...settings, presentationVersion: 2, isPublished: false, revision: 0, canEdit: true,
+      contentEditState: 'draft',
+      questions: isAr ? base.questions : [
+        ...reviewQuestions, { ...base.questions[0], id: 'q-mixed', text: 'Another MCQ' },
+      ],
+      randomizeQuestions: !isAr,
+      deliveryQuotas: isAr ? [] : [{ type: 'true_false', points: 0.5, count: 1 }],
+    };
+    await page.goto(`${address}/${locale}/admin/quizzes?edit=${fixtureId}`);
+    const editor = page.getByRole('tabpanel', { name: isAr ? 'تحرير كويز' : 'Quiz Builder' });
+    await editor.getByRole('button', { name: isAr ? 'المعاينة والنشر' : 'Preview & publish', exact: true }).click();
+    await editor.getByRole('region', { name: isAr ? 'السؤال الأول — اختر الإجابة الصحيحة' : 'Question 1 — True or False', exact: true }).waitFor();
+    await editor.getByRole('button', { name: isAr ? 'نشر الاختبار' : 'Publish quiz', exact: true }).click();
+    const confirmation = page.getByRole('alertdialog', { name: isAr ? 'نشر الاختبار؟' : 'Publish this quiz?' });
+    await Promise.all([
+      page.waitForResponse((response) => response.url().endsWith(`/admin/quizzes/${fixtureId}`) &&
+        response.request().method() === 'PATCH' && response.request().postDataJSON().isPublished === true && response.ok()),
+      confirmation.getByRole('button', { name: isAr ? 'نشر' : 'Publish', exact: true }).click(),
+    ]);
+    await page.waitForURL(`${address}/${locale}/admin/quizzes`);
+    await page.getByRole('tab', { name: isAr ? 'جدول الكويزات' : 'Quiz List', selected: true }).waitFor();
+  }
   for (const locale of ['en', 'ar']) {
     const text = (en, ar) => locale === 'ar' ? ar : en;
     reset();
@@ -1761,7 +1787,12 @@ try {
   }
   assert.deepEqual(errors, []);
 } catch (error) {
-  if(page){await fs.writeFile(path.join(output,'staff-prefix-failure.html'),await page.content());await page.screenshot({path:path.join(output,'staff-prefix-failure.png'),fullPage:true});}
+  if (page) {
+    await Promise.allSettled([
+      page.content().then((html) => fs.writeFile(path.join(output, 'staff-prefix-failure.html'), html)),
+      page.screenshot({ path: path.join(output, 'staff-prefix-failure.png'), fullPage: true, timeout: 5_000 }),
+    ]);
+  }
   throw error;
 } finally {
   await browser?.close();await new Promise((resolve) => server.close(resolve));

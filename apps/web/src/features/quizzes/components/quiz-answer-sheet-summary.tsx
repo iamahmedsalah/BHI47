@@ -17,6 +17,10 @@ export function QuizAnswerSheetSummary({ questions, isV2, isAr, getAnswer }: {
     { type: 'true_false', icon: ListTodo, title: isAr ? 'صح أم خطأ' : 'True or false' },
   ];
   const indexedQuestions = questions.map((question, index) => ({ question, index }));
+  const populatedSections = sections.map((section) => ({
+    ...section,
+    group: indexedQuestions.filter(({ question }) => question.type === section.type),
+  })).filter(({ group }) => group.length > 0);
 
   return (
     <section className="space-y-3">
@@ -26,9 +30,7 @@ export function QuizAnswerSheetSummary({ questions, isV2, isAr, getAnswer }: {
       {!questions.length && <p className="text-sm text-muted-foreground">
         {isAr ? 'تفاصيل الأسئلة غير متاحة' : 'Question details not available'}
       </p>}
-      {sections.map(({ type, icon: Icon, title }, sectionIndex) => {
-        const group = indexedQuestions.filter(({ question }) => question.type === type);
-        if (!group.length) return null;
+      {populatedSections.map(({ type, icon: Icon, title, group }, sectionIndex) => {
         return (
           <section key={type} aria-label={title} className="overflow-hidden rounded-xl border border-border bg-secondary/10">
             <h3 className="flex items-center gap-2 border-b border-border bg-secondary/35 px-3 py-2 text-sm font-semibold">

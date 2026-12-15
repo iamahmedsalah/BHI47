@@ -444,6 +444,72 @@ describe('Durable quiz finalization', () => {
     expect(record?.activityEvents).toContainEqual(closedOffline);
   });
 
+  it('allows the owner and an administrator to publish single-type V2 drafts', async () => {
+    const owner: AuthenticatedUser = {
+      _id: String(new Types.ObjectId()),
+      name: 'Quiz owner',
+      role: 'staff',
+      staffType: 'doctor',
+      permissions: ['quizzes.write'],
+      mustChangePassword: false,
+      tokenVersion: 0,
+    };
+    const admin: AuthenticatedUser = {
+      ...owner,
+      _id: String(new Types.ObjectId()),
+      name: 'Quiz admin',
+      role: 'admin',
+      permissions: [],
+    };
+    const courses = connection.model<Course>(Course.name);
+    const quizzes = connection.model<Quiz>(Quiz.name);
+    const assignedCourse = new Types.ObjectId();
+    await courses.collection.insertOne({
+      _id: assignedCourse,
+      doctorId: new Types.ObjectId(owner._id),
+      code: 'SINGLETYPE',
+      name: 'Single-type quiz course',
+      isActive: true,
+    });
+    try {
+      for (const { actor, type, options } of [
+        { actor: owner, type: 'mcq', options: ['one', 'two'] },
+        { actor: admin, type: 'true_false', options: ['True', 'False'] },
+      ] as const) {
+        const draft = await service.create(owner, {
+          courseId: String(assignedCourse),
+          presentationVersion: 2,
+          draftKey: randomUUID(),
+          title: `Single-type ${type} quiz`,
+          durationMinutes: 5,
+          resultsReleaseMode: 'manual',
+          questions: [
+            {
+              id: randomUUID(),
+              text: 'Select the first option',
+              type,
+              options: [...options],
+              correctOptionIndex: 0,
+              points: 1.25,
+            },
+          ],
+        });
+        const published = await service.update(String(draft._id), actor, {
+          revision: draft.revision,
+          isPublished: true,
+        });
+        expect(published).toMatchObject({
+          isPublished: true,
+          totalMarks: 1.25,
+          questions: [{ type }],
+        });
+      }
+    } finally {
+      await quizzes.deleteMany({ courseId: assignedCourse });
+      await courses.deleteOne({ _id: assignedCourse });
+    }
+  });
+
   it('returns an open V2 quiz to draft until a student starts, with an atomic race and a durable history lock', async () => {
     const actor: AuthenticatedUser = {
       _id: String(new Types.ObjectId()),

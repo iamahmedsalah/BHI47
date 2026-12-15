@@ -125,7 +125,7 @@ function validateV2Paper(quiz: Settings): number {
       }));
   const pools = questionPools(quiz.questions);
   const used = new Set<string>();
-  const counts = { mcq: 0, true_false: 0 };
+  let deliveredCount = 0;
   for (const quota of quotas) {
     const key = bucketKey(quota.type, quota.points);
     if (
@@ -142,15 +142,11 @@ function validateV2Paper(quiz: Settings): number {
         `Not enough ${quota.type} questions worth ${quota.points} marks`,
       );
     }
-    counts[quota.type] += quota.count;
+    deliveredCount += quota.count;
   }
-  if (
-    !counts.mcq ||
-    !counts.true_false ||
-    counts.mcq + counts.true_false > 50
-  ) {
+  if (deliveredCount < 1 || deliveredCount > 50) {
     throw new BadRequestException(
-      'Deliver 2–50 questions with at least one question of each type',
+      'Deliver 1–50 questions from one or both types. | حدّد من سؤال واحد إلى ٥٠ سؤالًا من نوع واحد أو النوعين.',
     );
   }
   return v2PaperMarks(quiz);
