@@ -34,6 +34,7 @@ const groups = [
   },
 ] as const;
 
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 const examRoutes = new Set<string>(Object.values(EXAM_PERFORMANCE_ROUTES));
 const chipClass = 'rounded-squircle px-2 py-0.5 font-mono text-[11px]';
 const metaClass = 'border-border/70 bg-secondary/40 text-muted-foreground';
@@ -80,7 +81,6 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
   if (!traffic) return null;
   const examStats = traffic.routes.filter(({ route }) => examRoutes.has(route));
   const routes = new Map(examStats.map((row) => [row.route, row]));
-  const number = new Intl.NumberFormat(isAr ? 'ar-EG' : 'en', { maximumFractionDigits: 0 });
   const queue = data.quizQueue;
 
   return (
@@ -88,7 +88,7 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
       dir={isAr ? 'rtl' : 'ltr'}
       role="region"
       aria-labelledby="exam-performance-title"
-      className="@container space-y-4 rounded-2xl border-border/70 bg-card/45 p-4 shadow-lg backdrop-blur-sm sm:p-5"
+      className="@container space-y-5 rounded-2xl border-border/70 bg-card/45 p-4 shadow-lg backdrop-blur-sm sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3.5">
         <div className="space-y-2">
@@ -125,19 +125,19 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
           {isAr ? 'تنزيل سجل الأداء CSV' : 'Download performance log CSV'}
         </Button>
       </div>
-      <div className="grid items-start gap-3 @5xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @5xl:grid-rows-[auto_1fr]">
+      <div className="grid items-start gap-4 @5xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @5xl:grid-rows-[auto_1fr]">
         {groups.map(({ kind, title, rows, icon: GroupIcon }) => {
           const isQuiz = kind === 'quiz';
           return (
             <section key={kind} className={cn(
-              'min-w-0 space-y-3 rounded-xl border border-border/60 bg-secondary/15 p-3',
+              'min-w-0 space-y-4 rounded-xl border border-border/60 bg-secondary/15 p-4',
               isQuiz ? '@5xl:col-start-2 @5xl:row-span-2 @5xl:row-start-1' : '@5xl:col-start-1 @5xl:row-start-1',
             )}>
               <h3 className="flex items-center gap-2 text-sm font-semibold">
                 <GroupIcon aria-hidden="true" className="size-4 text-muted-foreground" />
                 {title[isAr ? 0 : 1]}
               </h3>
-              <div className={cn('grid gap-2.5', isQuiz
+              <div className={cn('grid gap-3', isQuiz
                 ? '@lg:grid-cols-2 @7xl:grid-cols-3'
                 : '@lg:grid-cols-2 @5xl:grid-cols-1')}>
                 {rows.map(([key, ar, en, Icon]) => {
@@ -147,7 +147,7 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
                     .reduce((sum, [code, count]) => code.startsWith(prefix) ? sum + count : sum, 0);
                   return (
                     <div key={key} className={cn(
-                      'min-w-0 space-y-2 rounded-xl border border-border/60 bg-secondary/30 p-3',
+                      'min-w-0 space-y-3 rounded-xl border border-border/60 bg-secondary/30 p-3',
                       key === 'quizActivity' && '@lg:col-span-full @lg:grid @lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] @lg:items-center @lg:gap-3 @lg:space-y-0',
                     )}>
                       <h4 className="flex items-center gap-2.5 text-sm font-bold text-foreground">
@@ -160,7 +160,7 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
                         key === 'quizActivity' && '@lg:border-t-0 @lg:pt-0')}>
                         <div>
                           <dt className="text-muted-foreground">{isAr ? 'الطلبات' : 'Requests'}</dt>
-                          <dd className="mt-0.5 font-mono text-base font-black"><bdi>{number.format(stats?.totalRequests ?? 0)}</bdi></dd>
+                          <dd className="mt-0.5 font-mono text-base font-black"><bdi dir="ltr">{number.format(stats?.totalRequests ?? 0)}</bdi></dd>
                         </div>
                         {([['p95', stats?.p95LatencyMs], ['p99', stats?.p99LatencyMs]] as const).map(([label, ms]) => (
                           <div key={label}>
@@ -210,12 +210,12 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
             </section>
           );
         })}
-        <section className="min-w-0 space-y-3 rounded-xl border border-border/60 bg-secondary/15 p-3 text-xs @5xl:col-start-1 @5xl:row-start-2">
+        <section className="min-w-0 space-y-3 rounded-xl border border-border/60 bg-secondary/15 p-4 text-xs @5xl:col-start-1 @5xl:row-start-2">
           <h3 className="flex items-center gap-2 font-semibold">
             <Layers aria-hidden="true" className="size-4 text-teal-500 dark:text-teal-400" />
             {isAr ? 'طابور تسليم الاختبارات وتصحيحها' : 'Quiz submission and grading queue'}
           </h3>
-          <dl className="grid grid-cols-2 gap-2">
+          <dl className="grid grid-cols-2 gap-3">
             {([
               [isAr ? 'بانتظار التصحيح' : 'Pending grading', data.academic?.pendingQuizAttempts],
               [isAr ? 'عمر أقدم تسليم معلق' : 'Oldest pending submission', milliseconds(data.academic?.oldestPendingQuizMs)],
@@ -223,7 +223,7 @@ export function ExamPerformance({ data, isAr }: { data: MetricsSummaryResponse; 
               [isAr ? 'مهام قيد التنفيذ' : 'Active jobs', queue ? (queue.counts.active ?? 0) : null],
               [isAr ? 'عمر أقدم مهمة جاهزة' : 'Oldest waiting job', milliseconds(queue?.oldestWaitingMs)],
             ] as const).map(([label, value]) => (
-              <div key={label} className="min-w-0 rounded-squircle border border-border/60 bg-secondary/30 p-2">
+              <div key={label} className="min-w-0 rounded-squircle border border-border/60 bg-secondary/30 p-3 last:col-span-full">
                 <dt className="text-muted-foreground">{label}</dt>
                 <dd className="mt-1 font-mono font-bold tabular-nums">
                   <bdi dir="ltr">{typeof value === 'number' ? number.format(value) : value ?? '—'}</bdi>
