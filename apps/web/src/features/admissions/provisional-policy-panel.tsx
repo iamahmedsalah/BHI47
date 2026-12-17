@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check } from "lucide-react";
@@ -41,13 +42,12 @@ export function ProvisionalPolicyPanel() {
       </div>
       {policy.isLoading && <p role="status">{t("loading")}</p>}
       {policy.isError && (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void policy.refetch()}
-        >
-          {t("retry")}
-        </Button>
+        <RetryState
+          compact
+          error={policy.error}
+          retrying={policy.isFetching}
+          onRetry={() => policy.refetch()}
+        />
       )}
       {policy.data && (
         <PolicyForm

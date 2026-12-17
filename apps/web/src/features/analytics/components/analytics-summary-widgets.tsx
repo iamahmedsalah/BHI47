@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { getLocalizedStaffRawName } from "@student-portal/shared";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -78,19 +79,13 @@ export function AnalyticsSummaryWidgets({
 
   if (overviewQuery.isError)
     return (
-      <div
-        role="alert"
-        className="rounded-2xl border border-destructive/40 p-4 text-sm"
-      >
-        <p>{isAr ? "تعذر تحميل التحليلات" : "Could not load analytics"}</p>
-        <button
-          type="button"
-          className="mt-2 text-primary"
-          onClick={() => void overviewQuery.refetch()}
-        >
-          {isAr ? "إعادة المحاولة" : "Retry"}
-        </button>
-      </div>
+      <RetryState
+        compact
+        message={isAr ? "تعذر تحميل التحليلات" : "Could not load analytics"}
+        error={overviewQuery.error}
+        retrying={overviewQuery.isFetching}
+        onRetry={() => overviewQuery.refetch()}
+      />
     );
   if (!kpis) return null;
 

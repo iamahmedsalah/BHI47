@@ -727,7 +727,7 @@ export function StudentTuitionManagement({
           emptyMessage={isAr ? 'لا توجد سجلات مطابقة للبحث' : 'No matching tuition records found'}
           errorMessage={isAr ? 'تعذّر تحميل سجلات المصروفات' : 'Unable to load tuition records'}
           retryLabel={isAr ? 'إعادة المحاولة' : 'Retry'}
-          onRetry={() => void refetchList()}
+          onRetry={() => refetchList()}
         />
 
         {/* Pagination Footer */}

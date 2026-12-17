@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import { getUserDisplayName } from "@/lib/user-name";
 import { curriculumDepartmentLabel } from "@student-portal/shared";
 import type { StaffMember, StaffListResponse } from '@/features/staff/types';
@@ -1198,7 +1199,13 @@ function SchedulesManagementContent() {
 
       {/* Schedules Table */}
       <div className={viewMode === 'timetable' ? 'min-w-0' : 'rounded-2xl border border-border/80 bg-card/60 backdrop-blur-md shadow-sm overflow-hidden'}>
-        {schedulesQuery.isError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-5 text-sm"><span>{timetableText('loadFailed')}</span><Button type="button" variant="outline" onClick={() => void schedulesQuery.refetch()}>{timetableText('retry')}</Button></div> : schedulesQuery.isLoading ? (
+        {schedulesQuery.isError ? <RetryState
+          compact
+          message={timetableText('loadFailed')}
+          error={schedulesQuery.error}
+          retrying={schedulesQuery.isFetching}
+          onRetry={() => schedulesQuery.refetch()}
+        /> : schedulesQuery.isLoading ? (
           <div className="flex min-h-64 items-center justify-center">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
           </div>

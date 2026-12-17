@@ -191,7 +191,7 @@ export class ControlController {
     @Param('id', ParseObjectIdPipe) id: string,
     @Query() query: AttemptPreviewQueryDto,
   ) {
-    return this.attempts.preview(user, id, query.page);
+    return this.attempts.preview(user, id, query.page, query.icSourceSheetId);
   }
 
   @Post('sheets/:id/undo-carry-ic')
@@ -633,6 +633,11 @@ export class ControlController {
     @Query() query: ControlPetitionNotificationsQueryDto,
   ) {
     return this.petitionNotifications.list(user, query);
+  }
+
+  @Patch('petition-notifications/read-all')
+  markAllPetitionNotificationsRead(@CurrentUser() user: AuthenticatedUser) {
+    return this.petitionNotifications.markAllRead(user);
   }
 
   @Patch('petition-notifications/read')

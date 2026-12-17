@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Loader2, LogIn } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -52,12 +53,13 @@ export function GoogleSignInSettings() {
       </div>
       {settings.isPending && <p role="status">{t("loading")}</p>}
       {settings.isError && (
-        <div role="alert" className="space-y-2">
-          <p>{t("loadError")}</p>
-          <Button variant="outline" onClick={() => void settings.refetch()}>
-            {t("retry")}
-          </Button>
-        </div>
+        <RetryState
+          compact
+          message={t("loadError")}
+          error={settings.error}
+          retrying={settings.isFetching}
+          onRetry={() => settings.refetch()}
+        />
       )}
       {current && (
         <div className="space-y-2.5 border-t border-border/60 pt-3.5">

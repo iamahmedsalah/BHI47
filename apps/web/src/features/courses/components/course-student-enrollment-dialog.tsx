@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useId, useState, type ChangeEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -711,15 +712,13 @@ export function CourseStudentEnrollmentDialog({
                 }
               />
               {coursesQuery.isError && (
-                <p role="alert" className="text-xs text-danger">
-                  {text("تعذر تحميل المقررات.", "Could not load courses.")}{" "}
-                  <button
-                    className="underline"
-                    onClick={() => coursesQuery.refetch()}
-                  >
-                    {text("إعادة المحاولة", "Retry")}
-                  </button>
-                </p>
+                <RetryState
+                  compact
+                  message={text("تعذر تحميل المقررات.", "Could not load courses.")}
+                  error={coursesQuery.error}
+                  retrying={coursesQuery.isFetching}
+                  onRetry={() => coursesQuery.refetch()}
+                />
               )}
             </div>
             {validCourse && selected && (

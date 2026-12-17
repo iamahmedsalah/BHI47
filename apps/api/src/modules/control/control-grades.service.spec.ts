@@ -178,6 +178,45 @@ function build(options: {
 }
 
 describe('ControlGradesService.applyChanges', () => {
+  it('allows only withdrawal requests on an approved final without updating marks', async () => {
+    const ctx = build({
+      component: 'final',
+      workflowState: 'APPROVED',
+      caps: { canManageStates: true },
+      existing: [{ rev: 1, isPublished: true, grade: 30, status: 'present' }],
+    });
+    const change = ctx.change({
+      score: undefined,
+      withdrawalRequested: true,
+      expectedRev: 1,
+    });
+    const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+    ctx.gradeModel.db.db.collection = () => ({
+      find: () => ({
+        toArray: async () =>
+          [
+            {
+              _id: new Types.ObjectId(),
+              studentId: change.studentId,
+              courses: ['CS101'],
+            },
+          ] as never,
+      }),
+      updateOne,
+    });
+    await expect(
+      ctx.service.applyChanges(ctx.user, ctx.sheetId, {
+        changes: [ctx.change()],
+      }),
+    ).rejects.toThrow(ConflictException);
+    const result = await ctx.service.applyChanges(ctx.user, ctx.sheetId, {
+      changes: [change],
+    });
+    expect(result.results[0].result).toBe('ok');
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    expect(ctx.gradeModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
   it('notifies sheet viewers only after a draft grade transaction commits', async () => {
     const ctx = build({});
     ctx.session.withTransaction.mockImplementationOnce(async (save) => {

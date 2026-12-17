@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useDeferredValue, useState } from "react";
 import { formatLoginDateTime } from "@/lib/session-presentation";
 import {
@@ -704,19 +705,12 @@ export function StaffManagementPage() {
             ))}
           </div>
         ) : query.isError ? (
-          <div className="rounded-2xl border border-danger/30 bg-card/60 p-8 text-center backdrop-blur-md">
-            <p className="text-sm font-semibold text-danger">
-              {t("loadFailed")}
-            </p>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => query.refetch()}
-              className="mt-3 rounded-squircle"
-            >
-              {t("retry")}
-            </Button>
-          </div>
+          <RetryState
+            message={t("loadFailed")}
+            error={query.error}
+            retrying={query.isFetching}
+            onRetry={() => query.refetch()}
+          />
         ) : staffItems.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border/80 bg-card/40 p-12 text-center backdrop-blur-md">
             <Users className="mx-auto h-12 w-12 text-muted-foreground/50 mb-3" />

@@ -1,3 +1,5 @@
+import { ControlAccessService } from '../control/services/control-access.service';
+import { GradesService } from '../grades/grades.service';
 import {
   BadRequestException,
   ConflictException,
@@ -33,6 +35,7 @@ import { isCourseOfferedForTerm } from '../registrations/utils/term-availability
 import { RegistrationsService } from '../registrations/registrations.service';
 import type {
   StudentEnrollmentBatchDto,
+  WithdrawalQueueDto,
   StudentEnrollmentCourseQueryDto,
   StudentEnrollmentMutationDto,
   StudentEnrollmentTermDto,
@@ -129,6 +132,8 @@ export class StudentEnrollmentService {
     private readonly enrollment: CoursesService,
     private readonly cache: CacheService,
     private readonly registrationRules: RegistrationsService,
+    private readonly access: ControlAccessService,
+    private readonly gradesService: GradesService,
   ) {}
 
   private term(query: StudentEnrollmentTermDto) {
@@ -580,6 +585,313 @@ export class StudentEnrollmentService {
     return { withdrawn: true };
   }
 
+  async listWithdrawals(actor: AuthenticatedUser, query: WithdrawalQueueDto) {
+    this.access.assertPermission(
+      actor,
+      PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,
+    );
+    const scope =
+      actor.staffType === 'control_head'
+        ? {}
+        : await this.access.petitionScope(actor, query);
+    const filter: Record<string, unknown> = {
+      'controlWithdrawals.0': { $exists: true },
+    };
+    if (query.academicYear) filter.academicYear = query.academicYear;
+    if (query.semester) filter.semester = query.semester;
+    const match: Record<string, unknown> = {};
+    if (query.level) match.courseLevel = query.level;
+    if (query.requestId)
+      match['request.requestId'] = new Types.ObjectId(query.requestId);
+    if (query.kind)
+      match['request.kind'] =
+        query.kind === 'standard' ? { $ne: 'military' } : 'military';
+    if (query.course?.trim()) {
+      const re = new RegExp(normalizeSearchTerm(query.course.trim()), 'i');
+      match.$or = [{ 'request.courseCode': re }, { 'request.courseName': re }];
+    }
+    if (query.search?.trim()) {
+      const re = new RegExp(normalizeSearchTerm(query.search.trim()), 'i');
+      match.$and = [
+        {
+          $or: [
+            'request.studentCode',
+            'request.reason',
+            'request.courseCode',
+            'request.courseName',
+            'course.nameAr',
+            'course.nameEn',
+            'student.fullName',
+            'student.fullNameAr',
+            'student.fullNameEn',
+          ].map((key) => ({ [key]: re })),
+        },
+      ];
+    }
+    const page = Number(query.page ?? 1);
+    const limit = 25;
+    const actorId = new Types.ObjectId(actor._id);
+    const viewFilter = {
+      ...(query.view === 'mine' ? { 'request.requestedBy': actorId } : {}),
+      ...(query.state ? { 'request.state': query.state } : {}),
+    };
+    const courseFilter = query.courseId
+      ? { courseId: new Types.ObjectId(query.courseId) }
+      : {};
+    type Row = RegistrationSnapshot & {
+      studentId: Types.ObjectId;
+      academicYear: string;
+      semester: string;
+      request: ControlWithdrawalRequest;
+      student?: Pick<StudentProfile, 'fullName' | 'fullNameAr' | 'level'>;
+      courseLevel: string;
+      course?: Pick<Course, 'nameAr' | 'nameEn'>;
+      requesterAr?: string;
+      reviewerAr?: string;
+      requester?: string;
+      reviewer?: string;
+      marks: Grade[];
+    };
+    const db = this.registrations.db;
+    const [result] = await this.registrations.aggregate<{
+      items: Row[];
+      total: Array<{ value: number }>;
+      groups: Array<{
+        courseId: Types.ObjectId;
+        courseLevel: string;
+        courseCode: string;
+        courseName: string;
+        courseNameAr?: string;
+        courseNameEn?: string;
+        total: number;
+        pending: number;
+      }>;
+      counts: Array<{
+        _id: ControlWithdrawalRequest['state'];
+        count: number;
+        mine: number;
+      }>;
+    }>([
+      { $match: filter },
+      { $unwind: '$controlWithdrawals' },
+      {
+        $project: {
+          studentId: 1,
+          academicYear: 1,
+          semester: 1,
+          courses: 1,
+          totalCreditHours: 1,
+          status: 1,
+          lastEditedAt: 1,
+          request: '$controlWithdrawals',
+          courseId: '$controlWithdrawals.courseId',
+        },
+      },
+      { $match: scope },
+      {
+        $lookup: {
+          from: this.profiles.collection.name,
+          localField: 'studentId',
+          foreignField: 'userId',
+          pipeline: [
+            {
+              $project: { fullName: 1, fullNameAr: 1, fullNameEn: 1, level: 1 },
+            },
+          ],
+          as: 'student',
+        },
+      },
+      { $set: { student: { $first: '$student' } } },
+      {
+        $lookup: {
+          from: this.courses.collection.name,
+          localField: 'courseId',
+          foreignField: '_id',
+          pipeline: [
+            { $project: { nameAr: 1, nameEn: 1, academicLevel: 1, level: 1 } },
+          ],
+          as: 'course',
+        },
+      },
+      { $set: { course: { $first: '$course' } } },
+      {
+        $set: {
+          courseLevel: {
+            $ifNull: [
+              '$course.academicLevel',
+              '$course.level',
+              '$student.level',
+              'unassigned',
+            ],
+          },
+        },
+      },
+      { $match: match },
+      {
+        $facet: {
+          counts: [
+            { $match: courseFilter },
+            {
+              $group: {
+                _id: '$request.state',
+                count: { $sum: 1 },
+                mine: {
+                  $sum: {
+                    $cond: [{ $eq: ['$request.requestedBy', actorId] }, 1, 0],
+                  },
+                },
+              },
+            },
+          ],
+          total: [
+            { $match: { ...viewFilter, ...courseFilter } },
+            { $count: 'value' },
+          ],
+          groups: [
+            { $match: viewFilter },
+            {
+              $group: {
+                _id: { courseId: '$courseId', courseLevel: '$courseLevel' },
+                courseCode: { $first: '$request.courseCode' },
+                courseName: { $first: '$request.courseName' },
+                courseNameAr: { $first: '$course.nameAr' },
+                courseNameEn: { $first: '$course.nameEn' },
+                total: { $sum: 1 },
+                pending: {
+                  $sum: {
+                    $cond: [{ $eq: ['$request.state', 'pending'] }, 1, 0],
+                  },
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                courseId: '$_id.courseId',
+                courseLevel: '$_id.courseLevel',
+                courseCode: 1,
+                courseName: 1,
+                courseNameAr: 1,
+                courseNameEn: 1,
+                total: 1,
+                pending: 1,
+              },
+            },
+            { $sort: { courseLevel: 1, courseCode: 1 } },
+          ],
+          items: [
+            { $match: { ...viewFilter, ...courseFilter } },
+            {
+              $sort: {
+                'request.requestedAt': -1,
+                'request.operationId': -1,
+                _id: -1,
+              },
+            },
+            { $skip: (page - 1) * limit },
+            { $limit: limit },
+            {
+              $lookup: {
+                from: db.models.User?.collection.name ?? 'users',
+                localField: 'request.requestedBy',
+                foreignField: '_id',
+                as: 'sender',
+              },
+            },
+            {
+              $lookup: {
+                from: db.models.User?.collection.name ?? 'users',
+                localField: 'request.decidedBy',
+                foreignField: '_id',
+                as: 'reviewer',
+              },
+            },
+            {
+              $set: {
+                requesterAr: { $first: '$sender.nameAr' },
+                reviewerAr: { $first: '$reviewer.nameAr' },
+                requester: { $first: '$sender.name' },
+                reviewer: { $first: '$reviewer.name' },
+              },
+            },
+            { $unset: 'sender' },
+            {
+              $lookup: {
+                from: db.models.Grade?.collection.name ?? 'grades',
+                localField: 'studentId',
+                foreignField: 'studentId',
+                let: {
+                  course: '$courseId',
+                  year: '$academicYear',
+                  term: '$semester',
+                },
+                pipeline: [
+                  {
+                    $match: {
+                      cleared: { $ne: true },
+                      examType: { $in: ['coursework', 'midterm', 'final'] },
+                      $expr: {
+                        $and: [
+                          { $eq: ['$courseId', '$$course'] },
+                          { $eq: ['$academicYear', '$$year'] },
+                          { $eq: ['$semester', '$$term'] },
+                        ],
+                      },
+                    },
+                  },
+                  { $project: { examType: 1, status: 1, grade: 1, rev: 1 } },
+                ],
+                as: 'marks',
+              },
+            },
+          ],
+        },
+      },
+    ]);
+    const counts = { pending: 0, approved: 0, rejected: 0, all: 0, mine: 0 };
+    for (const { _id, count, mine } of result.counts) {
+      counts[_id] = count;
+      counts.all += count;
+      counts.mine += mine;
+    }
+    return {
+      page,
+      limit,
+      counts,
+      total: result.total[0]?.value ?? 0,
+      groups: result.groups,
+      items: result.items.map((row) => ({
+        id: row.request.operationId,
+        requestId: String(row.request.requestId),
+        courseLevel: row.courseLevel,
+        courseNameAr: row.course?.nameAr,
+        courseNameEn: row.course?.nameEn,
+        requesterAr: row.requesterAr,
+        reviewerAr: row.reviewerAr,
+        studentId: String(row.studentId),
+        studentCode: row.request.studentCode,
+        name: row.student?.fullName,
+        nameAr: row.student?.fullNameAr,
+        level: row.student?.level,
+        academicYear: row.academicYear,
+        semester: row.semester,
+        courseCode: row.request.courseCode,
+        courseName: row.request.courseName,
+        creditHours: row.request.creditHours,
+        state: row.request.state,
+        kind: row.request.kind,
+        reason: row.request.reason,
+        requester: row.requester,
+        requestedAt: row.request.requestedAt,
+        reviewer: row.reviewer,
+        decidedAt: row.request.decidedAt,
+        rejectionReason: row.request.rejectionReason,
+        expectedVersion: version(row),
+        markVersion: withdrawalMarkVersion(row.marks),
+      })),
+    };
+  }
+
   async decideWithdrawal(
     actor: AuthenticatedUser,
     studentId: string,
@@ -588,9 +900,15 @@ export class StudentEnrollmentService {
       expectedVersion: string;
       markVersion: string;
       decision: 'approve' | 'reject';
+      rejectionReason?: string;
     },
   ) {
-    this.authorize(actor);
+    this.access.assertPermission(
+      actor,
+      PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,
+    );
+    if (dto.decision === 'reject' && !dto.rejectionReason?.trim())
+      throw new BadRequestException('A rejection reason is required');
     const term = this.term(dto);
     const id = new Types.ObjectId(studentId);
     const connection = this.registrations.db;
@@ -608,6 +926,13 @@ export class StudentEnrollmentService {
         );
         if (!registration || !request)
           throw new NotFoundException(fault('CONTROL_WITHDRAWAL_NOT_FOUND'));
+        if (actor.staffType !== 'control_head')
+          await this.access.assertCourseIdScope(
+            actor,
+            String(request.courseId),
+            term.academicYear,
+            term.semester,
+          );
         const state = dto.decision === 'approve' ? 'approved' : 'rejected';
         if (request.state === state) return;
         if (request.state !== 'pending')
@@ -654,6 +979,9 @@ export class StudentEnrollmentService {
           state,
           decidedBy: actorId,
           decidedAt: at,
+          ...(state === 'rejected'
+            ? { rejectionReason: dto.rejectionReason?.trim() }
+            : {}),
           ...(state === 'approved'
             ? {
                 removedMarks: marks.map((mark) => ({
@@ -720,6 +1048,11 @@ export class StudentEnrollmentService {
             },
             { session },
           );
+          await this.gradesService.bumpPublicationRevision(session);
+          await this.gradesService.syncPublishedAcademicProgress([id], {
+            session,
+            promoteLevels: false,
+          });
         }
         await db
           .collection(

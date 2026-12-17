@@ -51,6 +51,7 @@ export function mergeAcademicCourseProgress(input: {
   }
   const candidates = new Map<string, CourseGradeRecord[][]>();
   for (const records of attempts.values()) {
+    if (records.some((r) => r.status === 'withdrawn')) continue;
     if (!records.some((r) => r.examType === 'final')) continue;
     if (
       records.some((r) =>

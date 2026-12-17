@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Switch from '@radix-ui/react-switch';
@@ -65,10 +66,13 @@ export function PasswordRequirementDialog({ summary, isAr, busy, onClose, onSave
         <DialogDescription>{isAr ? 'أكواد الطلاب الملزمين حالياً بتغيير كلمة المرور فقط.' : 'Only student codes currently required to change their password are listed.'}</DialogDescription>
       </DialogHeader>
       <p className="text-sm"><bdi>{summary.mustChangeCount} / {summary.totalStudents}</bdi></p>
-      {codes.isPending ? <p role="status">{isAr ? 'جارٍ التحميل...' : 'Loading...'}</p> : codes.isError ? <div role="alert">
-        <p>{getApiErrorMessage(codes.error)}</p>
-        <Button variant="outline" onClick={() => void codes.refetch()}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>
-      </div> : <>
+      {codes.isPending ? <p role="status">{isAr ? 'جارٍ التحميل...' : 'Loading...'}</p> : codes.isError ? <RetryState
+        compact
+        message={getApiErrorMessage(codes.error)}
+        error={codes.error}
+        retrying={codes.isFetching}
+        onRetry={() => codes.refetch()}
+      /> : <>
         <div className="flex max-h-56 flex-wrap gap-2 overflow-auto" dir="ltr">
           {codes.data.items.map((code) => <button type="button" key={code} disabled={saving} aria-pressed={studentCode === code} onClick={() => {
             setStudentCode(code);

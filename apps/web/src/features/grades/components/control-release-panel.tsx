@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useId, useMemo, useState } from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { isAxiosError } from "axios";
@@ -1267,19 +1268,13 @@ export function ControlReleasePanel({ locale }: { locale: string }) {
             </p>
           ) : (
             toolQuery.error && (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-destructive/30 p-3">
-                <p role="alert" className="text-sm text-destructive">
-                  {getApiErrorMessage(toolQuery.error)}
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={toolQuery.isFetching}
-                  onClick={() => void toolQuery.refetch()}
-                >
-                  {t("retryTool")}
-                </Button>
-              </div>
+              <RetryState
+                compact
+                message={getApiErrorMessage(toolQuery.error)}
+                error={toolQuery.error}
+                retrying={toolQuery.isFetching}
+                onRetry={() => toolQuery.refetch()}
+              />
             )
           ))}
         {tool === "history" && sheetId && history && (

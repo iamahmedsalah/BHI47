@@ -9,6 +9,7 @@ import { StudentEnrollmentService } from './student-enrollment.service';
 import {
   DecideControlWithdrawalDto,
   EnrollmentSearchDto,
+  WithdrawalQueueDto,
   StudentEnrollmentBatchDto,
   StudentEnrollmentCourseQueryDto,
   StudentEnrollmentMutationDto,
@@ -19,6 +20,18 @@ import {
 @RequirePermissions(PERMISSIONS.COURSES_STUDENT_ENROLLMENT_MANAGE)
 export class StudentEnrollmentController {
   constructor(private readonly service: StudentEnrollmentService) {}
+  @Get('withdrawal-requests')
+  @RequirePermissions(
+    PERMISSIONS.CONTROL_ACCESS,
+    PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,
+  )
+  listWithdrawals(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: WithdrawalQueueDto,
+  ) {
+    return this.service.listWithdrawals(actor, query);
+  }
+
   @Get('students')
   search(@Query() query: EnrollmentSearchDto) {
     return this.service.searchStudents(query.search);
@@ -63,6 +76,10 @@ export class StudentEnrollmentController {
   }
 
   @Post(':studentId/withdrawal-requests/:requestId/decision')
+  @RequirePermissions(
+    PERMISSIONS.CONTROL_ACCESS,
+    PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,
+  )
   decideWithdrawal(
     @CurrentUser() actor: AuthenticatedUser,
     @Param('studentId', ParseObjectIdPipe) studentId: string,

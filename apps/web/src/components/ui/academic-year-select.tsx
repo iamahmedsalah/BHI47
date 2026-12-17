@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { type Semester, isAdmissionAcademicYear } from "@student-portal/shared";
 import { useAuth } from "@/providers/auth-provider";
 import api from "@/lib/api";
-import { Button } from "@/components/ui/button";
+import { RetryState } from "@/components/ui/retry-state";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -52,6 +52,7 @@ export function AcademicYearSelect({
   defaultToCurrent = false,
   label,
   showLabel = true,
+  inlineError = true,
   invalid = false,
 }: {
   value: string;
@@ -63,6 +64,7 @@ export function AcademicYearSelect({
   defaultToCurrent?: boolean;
   label?: string;
   showLabel?: boolean;
+  inlineError?: boolean;
   invalid?: boolean;
 }) {
   const t = useTranslations("admissionWorkflow");
@@ -88,7 +90,7 @@ export function AcademicYearSelect({
       <Select
         value={value || (includeAll ? "ALL" : "")}
         onValueChange={(year) => onChange(year === "ALL" ? "" : year)}
-        disabled={disabled || years.isLoading}
+        disabled={disabled || years.isLoading || (years.isError && !years.data)}
       >
         <SelectTrigger
           id={id}
@@ -107,25 +109,30 @@ export function AcademicYearSelect({
           ))}
         </SelectContent>
       </Select>
-      {years.isError && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 text-xs text-danger"
-        >
-          <span>{t("yearsFailed")}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => years.refetch()}
-          >
-            {t("retry")}
-          </Button>
-        </div>
-      )}
+      {inlineError && <AcademicYearRetry years={years} />}
       {years.isSuccess && !values.length && (
         <p className="text-xs text-muted-foreground">{t("yearSetupHint")}</p>
       )}
     </div>
+  );
+}
+
+export function AcademicYearRetry({
+  years,
+}: {
+  years: ReturnType<typeof useAcademicYearOptions>;
+}) {
+  const t = useTranslations("admissionWorkflow");
+  // An initial-load retry temporarily switches the query back to pending.
+  const retrying = years.isFetching && years.errorUpdatedAt > years.dataUpdatedAt;
+  if (!years.isError && !retrying) return null;
+  return (
+    <RetryState
+      compact
+      message={t("yearsFailed")}
+      error={years.error}
+      retrying={years.isFetching}
+      onRetry={() => years.refetch()}
+    />
   );
 }

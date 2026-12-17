@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import { curriculumDepartmentLabel } from "@student-portal/shared";
 
 import React, { Suspense, useMemo } from 'react';
@@ -431,7 +432,13 @@ function StudentSchedulesContent() {
       </div>
 
       {/* Main Content Area */}
-      {schedulesQuery.isError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-5 text-sm"><span>{timetableText('loadFailed')}</span><Button type="button" variant="outline" onClick={() => void schedulesQuery.refetch()}>{timetableText('retry')}</Button></div> : schedulesQuery.isLoading ? (
+      {schedulesQuery.isError ? <RetryState
+        compact
+        message={timetableText('loadFailed')}
+        error={schedulesQuery.error}
+        retrying={schedulesQuery.isFetching}
+        onRetry={() => schedulesQuery.refetch()}
+      /> : schedulesQuery.isLoading ? (
         <LoadingState title={isAr ? 'جارٍ تحميل الجدول الدراسي...' : 'Loading schedules...'} />
       ) : filteredSchedules.length === 0 ? (
         <EmptyState

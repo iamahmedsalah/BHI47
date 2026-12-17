@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -393,18 +394,13 @@ export function PasskeyManager() {
       )}
 
       {list.isError && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/20 bg-rose-500/5 p-4 text-xs text-rose-500">
-          <span>{t("error")}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void list.refetch()}
-            className="rounded-squircle text-xs"
-          >
-            {t("retry")}
-          </Button>
-        </div>
+        <RetryState
+          compact
+          message={t("error")}
+          error={list.error}
+          retrying={list.isFetching}
+          onRetry={() => list.refetch()}
+        />
       )}
 
       {list.data?.length === 0 && !list.isPending && (

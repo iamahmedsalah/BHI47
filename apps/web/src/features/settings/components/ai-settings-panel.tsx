@@ -1,9 +1,9 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   BookOpen,
   Bot,
   CheckCircle2,
@@ -324,13 +324,13 @@ export function AiSettingsPanel({ locale }: { locale: string }) {
 
   if (!settings.data || settings.isError) {
     return (
-      <div className="flex min-h-56 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
-        <AlertTriangle className="h-6 w-6 text-amber-400" />
-        <p>{t("loadFailed")}</p>
-        <Button variant="outline" onClick={() => void settings.refetch()}>
-          {t("retry")}
-        </Button>
-      </div>
+      <RetryState
+        compact
+        message={t("loadFailed")}
+        error={settings.error}
+        retrying={settings.isFetching}
+        onRetry={() => settings.refetch()}
+      />
     );
   }
 
@@ -543,22 +543,17 @@ export function AiSettingsPanel({ locale }: { locale: string }) {
             <Loader2 className="h-5 w-5 animate-spin text-primary" />
           </div>
         ) : ragOverview.isError || !hasValidRagOverview || !ragSummary ? (
-          <div className="rounded-xl border border-border/70 bg-background/40 p-6 text-center text-xs text-muted-foreground space-y-2">
-            <p>
-              {ar
+          <RetryState
+            compact
+            message={
+              ar
                 ? "تعذر تحميل حالة فهرس كتب المقررات."
-                : "Could not load RAG syllabus index status."}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void ragOverview.refetch()}
-              className="h-auto min-h-9 max-w-full whitespace-normal rounded-squircle px-3 py-1.5"
-            >
-              {ar ? "إعادة المحاولة" : "Retry"}
-            </Button>
-          </div>
+                : "Could not load RAG syllabus index status."
+            }
+            error={ragOverview.error}
+            retrying={ragOverview.isFetching}
+            onRetry={() => ragOverview.refetch()}
+          />
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

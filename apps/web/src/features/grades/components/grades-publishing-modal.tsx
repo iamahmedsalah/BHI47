@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { HelpNote } from "@/components/ui/help-note";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -400,14 +401,13 @@ function GradesPublishingWorkspace({
         {tab !== "releases" && !settings && (
           <TabsContent value={tab} className={tabPanel}>
             {query.isError ? (
-              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-destructive/30 p-4">
-                <p role="alert">
-                  {tr("تعذر تحميل الإعدادات", "Unable to load settings")}
-                </p>
-                <Button variant="outline" onClick={() => void query.refetch()}>
-                  {tr("إعادة المحاولة", "Retry")}
-                </Button>
-              </div>
+              <RetryState
+                compact
+                message={tr("تعذر تحميل الإعدادات", "Unable to load settings")}
+                error={query.error}
+                retrying={query.isFetching}
+                onRetry={() => query.refetch()}
+              />
             ) : (
               <p role="status" className="text-sm text-muted-foreground">
                 {tr("جارٍ تحميل الإعدادات…", "Loading settings…")}

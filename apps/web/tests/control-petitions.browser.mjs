@@ -44,13 +44,14 @@ export default {get:(url,options)=>request('GET',url,undefined,options),post:(ur
 await write('entry.tsx', `import {createRoot} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import Withdrawals from '${local('src/app/[locale]/admin/control/withdrawals/page.tsx')}';
 import Petitions from '${local('src/app/[locale]/admin/control/petitions/page.tsx')}';
 import Sheet from '${local('src/app/[locale]/admin/control/[sheetId]/page.tsx')}';
 import ar from '${local('src/messages/ar.json')}';
 import en from '${local('src/messages/en.json')}';
 const locale=location.pathname.split('/')[1];
 document.documentElement.dir=locale==='ar'?'rtl':'ltr';
-const View=location.pathname.endsWith('/petitions')?Petitions:Sheet;
+const View=location.pathname.endsWith('/withdrawals')?Withdrawals:location.pathname.endsWith('/petitions')?Petitions:Sheet;
 const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
 createRoot(document.getElementById('root')).render(<NextIntlClientProvider locale={locale} messages={locale==='ar'?ar:en} timeZone="Africa/Cairo"><QueryClientProvider client={client}><View/></QueryClientProvider></NextIntlClientProvider>);`);
 await new Promise((resolve, reject) => webpack({
@@ -94,6 +95,11 @@ function reset() {
 }
 reset();
 
+let yearFailure = 0;
+let resumeYearLoad;
+const withdrawal = { ...course, ...term, requestId: id(80), id: 'request-1', studentId: id(81),
+  studentCode:'12345',name:'Student A', nameAr:'طالب تجريبي', requester:'Rana', requesterAr:'رنا', creditHours:3,
+  state:'pending',reason:'Transferred',requestedAt:'2026-10-01T10:00:00Z',expectedVersion:'v1',markVersion:'m1' };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (!url.pathname.startsWith('/fixture-api/')) {
@@ -104,6 +110,26 @@ const server = http.createServer(async (req, res) => {
   const route = url.pathname.slice('/fixture-api'.length);
   const params = url.searchParams;
   const json = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+  if (route === '/admin/academic-years/options') {
+    if (yearFailure) return json({ message: 'Unavailable' }, yearFailure);
+    if (resumeYearLoad) await resumeYearLoad;
+  }
+  if (route.endsWith('/withdrawal-requests')) {
+    const group = { ...course, courseId:id(82), total:1, pending:Number(withdrawal.state==='pending') };
+    return json({items:[withdrawal], groups:[group], total:1, counts:{all:1,mine:0,pending:group.pending},limit:25});
+  }
+  if (route.endsWith('/withdrawal-requests/request-1/decision')) {
+    let body = '';
+    for await (const chunk of req) body+=chunk;
+    const request=JSON.parse(body);
+    if(request.decision==='approve' && request.expectedVersion==='v1' && request.markVersion==='m1') {
+      Object.assign(withdrawal,{state:'approved',reviewer:'Nour',rejectionReason:undefined,decidedAt:'2026-10-02T10:00:00Z'});
+      return json({success:true});
+    }
+    if(request.decision!=='reject'||request.rejectionReason!=='Missing document')return json({message:'Invalid decision'},400);
+    Object.assign(withdrawal,{state:'rejected',reviewer:'Nour',reviewerAr:'نور',rejectionReason:request.rejectionReason,decidedAt:'2026-10-02T10:00:00Z'});
+    return json({success:true});
+  }
   if (route === '/admin/academic-years/options') return json({ items: [term.academicYear], currentYear: term.academicYear, currentSemester: 'first' });
   if (route === '/admin/control/me') return json({ canApprovePetitions: params.get('viewer') !== '1', canView: true });
   if (route.endsWith('/petitions/summary')) return json({ pendingForApprovalCount: petitions.filter(({ status }) => status === 'PENDING').length });
@@ -138,6 +164,57 @@ const browser = await chromium.launch({ headless: true });
 try {
   const page = await browser.newPage();
   const list = (locale = 'en', suffix = '') => `${base}/${locale}/admin/control/petitions${suffix}`;
+  const withdrawals = base+'/ar/admin/control/withdrawals';
+  yearFailure = 503;
+  await page.setViewportSize({width:1280,height:880});
+  await page.goto(withdrawals);
+  const retry = page.getByRole('button',{name:'إعادة المحاولة',exact:true});
+  await retry.waitFor();
+  const rect = await retry.boundingBox();
+  assert(Math.abs(rect.x+rect.width/2-640)<8);
+  yearFailure = 0;
+  let resolveYears;
+  resumeYearLoad = new Promise(resolve => { resolveYears = resolve; });
+  await retry.click();
+  const busy = page.getByRole('button', {name: /جارٍ إعادة المحاولة/});
+  await busy.waitFor();
+  assert(await busy.isDisabled());
+  resolveYears();
+  resumeYearLoad = undefined;
+  await retry.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:/211 · الاقتصاد/}).click();
+  await page.waitForURL(/courseId=/);
+  await page.getByRole('link',{name:'الاقتصاد'}).first().click();
+  await page.getByText('رنا',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'رفض الطلب',exact:true}).click();
+  const confirm=page.getByRole('button',{name:'تأكيد',exact:true});
+  assert(await confirm.isDisabled());
+  await page.getByRole('textbox',{name:'سبب الرفض'}).fill('Missing document');
+  await confirm.click();
+  await page.getByText('نور',{exact:true}).waitFor();
+  await page.getByRole('link',{name:'العودة إلى الطلبات'}).click();
+  await page.waitForURL(/courseId=/);
+  await page.setViewportSize({width:375,height:820});
+  yearFailure = 403;
+  await page.goto(base+'/en/admin/control/withdrawals');
+  await page.getByText(/permission to view this information/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Retry',exact:true}).count(),0);
+  yearFailure = 0;
+  await page.getByRole('button',{name:'Withdrawal actions 12345'}).first().click();
+  assert.equal(await page.getByText('Open course sheet',{exact:true}).count(),0);
+  await page.getByText('View request & decision',{exact:true}).click();
+  await page.getByText('Nour',{exact:true}).waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.equal(await page.getByRole('button',{name:'Approve withdrawal'}).count(),0);
+  withdrawal.state='pending';
+  await page.reload();
+  await page.getByRole('button',{name:'Approve withdrawal',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm',exact:true}).click();
+  await page.getByText('Approved by',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Open course sheet'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Reject request',exact:true}).count(),0);
+  console.log('Withdrawals passed: localized retry, grouping, navigation, rejection and decision history.');
+  await page.setViewportSize({width:1280,height:820});
   await page.goto(list('ar'));
   const absentChange = page.getByRole('group', { name: 'من غائب إلى 11' });
   await absentChange.waitFor();

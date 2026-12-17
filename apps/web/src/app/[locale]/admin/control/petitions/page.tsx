@@ -1,5 +1,7 @@
 "use client";
 
+import { ControlRequestGroups } from "@/features/control/components/control-request-groups";
+import { RetryState } from "@/components/ui/retry-state";
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -45,7 +47,7 @@ import {
 } from "@/components/ui/data-table-shell";
 import { FilterBar } from "@/components/ui/filter-bar";
 import {
-  AcademicYearSelect,
+  AcademicYearRetry, AcademicYearSelect,
   useAcademicYearOptions,
 } from "@/components/ui/academic-year-select";
 import { PageSkeletonLoader } from "@/components/ui/page-suspense-fallback";
@@ -75,7 +77,6 @@ import { ControlPetitionGradeChange } from "@/features/control/components/contro
 import { canDecidePetition } from "@/features/control/petition-decisions";
 import type {
   ControlPetition,
-  ControlPetitionGroup,
   ControlPetitionStatus,
 } from "@/features/control/types";
 
@@ -234,13 +235,6 @@ function ControlPetitionsContent() {
     router.push(`/${locale}/admin/control/${sheetId}?${target}`);
     setSheetPetition(null);
   }, [locale, router]);
-  const levels = new Map<string, ControlPetitionGroup[]>();
-  for (const group of groupsQuery.data ?? []) {
-    const courses = levels.get(group.courseLevel) ?? [];
-    courses.push(group);
-    levels.set(group.courseLevel, courses);
-  }
-
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: controlKeys.petitions(queryParams),
     queryFn: () => listControlPetitions(queryParams),
@@ -613,32 +607,21 @@ function ControlPetitionsContent() {
         ) : petitionId && petitionQuery.isPending ? (
           <PageSkeletonLoader />
         ) : (
-          <div
-            role="alert"
-            className="space-y-3 rounded-2xl border border-border/70 bg-card p-5"
-          >
-            <p className="text-sm font-medium">
-              {petitionQuery.error
+          <RetryState
+            error={petitionQuery.error}
+            message={
+              petitionQuery.error
                 ? getApiErrorMessage(
                     petitionQuery.error,
-                    isAr
-                      ? "تعذر فتح الالتماس."
-                      : "Unable to open the petition.",
+                    isAr ? "تعذّر فتح الالتماس" : "Unable to open the petition",
                   )
                 : isAr
-                  ? "رابط الالتماس غير صالح."
-                  : "The petition link is invalid."}
-            </p>
-            {petitionQuery.error && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void petitionQuery.refetch()}
-              >
-                {isAr ? "إعادة المحاولة" : "Retry"}
-              </Button>
-            )}
-          </div>
+                  ? "رابط الالتماس غير صالح"
+                  : "Invalid petition link"
+            }
+            retrying={petitionQuery.isFetching}
+            onRetry={petitionQuery.error ? () => petitionQuery.refetch() : undefined}
+          />
         )
       ) : (
         <div className="space-y-6">
@@ -685,7 +668,7 @@ function ControlPetitionsContent() {
           </div>
 
           <FilterBar
-            compact
+            feedback={<AcademicYearRetry years={years} />} compact
             search={search}
             onSearchChange={setSearch}
             searchPlaceholder={
@@ -696,8 +679,7 @@ function ControlPetitionsContent() {
             wrapFilters
           >
             <div className="w-full sm:w-40">
-              <AcademicYearSelect
-                value={academicYear}
+              <AcademicYearSelect inlineError={false} value={academicYear}
                 onChange={(year) => setFilter("academicYear", year)}
                 showLabel={false}
               />
@@ -778,78 +760,15 @@ function ControlPetitionsContent() {
             )}
           </FilterBar>
 
-          <div className="space-y-3">
-            {groupsQuery.isError && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void groupsQuery.refetch()}
-              >
-                {isAr
-                  ? "إعادة تحميل مجموعات الالتماسات"
-                  : "Reload petition groups"}
-              </Button>
-            )}
-            {courseId && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setFilters({ courseId: "", courseLevel: "" }, undefined, { resetPage: true });
-                }}
-              >
-                {isAr ? "عرض كل المقررات" : "Show all courses"}
-              </Button>
-            )}
-            {Array.from(levels).map(([level, groups]) => (
-              <section key={level} className="space-y-2 rounded-xl border p-3">
-                <h2 className="text-sm font-semibold">
-                  {level === "unassigned"
-                    ? isAr
-                      ? "مستوى غير محدد"
-                      : "Unspecified level"
-                    : isAr
-                      ? `المستوى ${level}`
-                      : `Level ${level}`}
-                </h2>
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-                  {groups.map((group) => (
-                    <Button
-                      key={group.courseId}
-                      type="button"
-                      variant={
-                        courseId === group.courseId && courseLevel === level
-                          ? "secondary"
-                          : "outline"
-                      }
-                      aria-pressed={
-                        courseId === group.courseId && courseLevel === level
-                      }
-                      className="h-auto min-w-0 flex-wrap justify-between gap-2 whitespace-normal text-start"
-                      onClick={() => {
-                        setFilters(
-                          { courseId: group.courseId, courseLevel: level },
-                          undefined,
-                          { resetPage: true },
-                        );
-                      }}
-                    >
-                      <span>
-                        <bdi>{group.courseCode}</bdi> ·{" "}
-                        {(isAr ? group.courseNameAr : group.courseNameEn) ||
-                          group.courseName}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {isAr
-                          ? `${group.total} طلب · ${group.pending} منتظر`
-                          : `${group.total} total · ${group.pending} pending`}
-                      </span>
-                    </Button>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
+          {groupsQuery.isError && <RetryState
+            compact
+            error={groupsQuery.error}
+            message={isAr ? "تعذّر تحميل مجموعات الالتماسات" : "Could not load petition groups"}
+            retrying={groupsQuery.isFetching}
+            onRetry={() => groupsQuery.refetch()}
+          />}
+          <ControlRequestGroups groups={groupsQuery.data ?? []} isAr={isAr} courseId={courseId} courseLevel={courseLevel}
+            onSelect={(courseId,courseLevel)=>setFilters({courseId,courseLevel},undefined,{resetPage:true})} />
 
           {canBulkDecide && (
             <ControlPetitionBulkDecisions
@@ -863,7 +782,7 @@ function ControlPetitionsContent() {
             />
           )}
 
-          <DataTableShell
+          {academicYear && <DataTableShell
             mobileCards={{ identity: "course", summary: ["course","component","students","status"] }}
             columns={columns}
             data={data?.items ?? []}
@@ -880,13 +799,13 @@ function ControlPetitionsContent() {
             isLoading={isLoading}
             isError={isError}
             error={error}
-            onRetry={() => void refetch()}
+            onRetry={() => refetch()}
             emptyMessage={
               isAr
                 ? "لا توجد طلبات التماس تعديل درجات مطابقة للفلاتر الحالية."
                 : "No grade adjustment petitions match the current filters."
             }
-          />
+          />}
 
           {(data?.totalPages ?? 1) > 1 && (
             <div className="flex items-center justify-between gap-2 text-xs">

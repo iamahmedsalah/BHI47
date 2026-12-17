@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useMemo, useState, Suspense } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslations, useLocale } from 'next-intl';
 import {
   Bell,
@@ -25,7 +25,9 @@ import {
   User,
   Trash2,
 } from 'lucide-react';
-import { COURSE_LEVEL_VALUES } from '@student-portal/shared';
+import {useAuth} from "@/providers/auth-provider";
+import {HistoryFilters,HistoryPages,useStudentNotificationHistory} from "@/components/admin/student-notification-history";
+import { COURSE_LEVEL_VALUES, PERMISSIONS } from '@student-portal/shared';
 import { Button } from '@/components/ui/button';
 import { DataTable, DataTableColumn } from '@/components/ui/data-table';
 import { AlertMessage, EmptyState, ErrorState, LoadingState } from '@/components/ui/feedback';
@@ -36,7 +38,7 @@ import { getApiErrorMessage } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { toast } from 'sonner';
 import {
-  listAdminNotifications,
+  getLocalizedNotification,
   NotificationLog,
   NotificationTarget,
   sendNotification,
@@ -160,10 +162,11 @@ function NotificationsPageContent() {
   const [selectedLogForReaders, setSelectedLogForReaders] = useState<NotificationLog | null>(null);
   const [notificationToDelete, setNotificationToDelete] = useState<NotificationLog | null>(null);
 
-  const notificationsQuery = useQuery({
-    queryKey: queryKeys.notifications.adminList,
-    queryFn: listAdminNotifications,
-  });
+  const {user}=useAuth();
+  const history=useStudentNotificationHistory();
+  const notificationsQuery=history.query;
+  const canRead=user?.role==="admin"||user?.permissions?.includes(PERMISSIONS.NOTIFICATIONS_READ);
+  const canSend=user?.role==="admin"||user?.permissions?.includes(PERMISSIONS.NOTIFICATIONS_SEND);
 
   const sendMutation = useMutation({
     mutationFn: sendNotification,
@@ -207,10 +210,10 @@ function NotificationsPageContent() {
         cell: (log) => (
           <div className="max-w-md text-start">
             <div className="font-semibold leading-snug text-foreground">
-              <bdi>{log.title}</bdi>
+              <bdi>{getLocalizedNotification(log,isArabic).title}</bdi>
             </div>
             <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-              <bdi>{log.body}</bdi>
+              <bdi>{getLocalizedNotification(log,isArabic).body}</bdi>
             </div>
           </div>
         ),
@@ -228,7 +231,7 @@ function NotificationsPageContent() {
             ) : null}
             {log.targetType === 'student' ? (
               <span className="text-xs text-muted font-mono" dir="ltr">
-                <bdi>({log.targetStudentId?.name || log.targetStudentId?.studentCode || 'Student'})</bdi>
+                <bdi>({[log.targetStudentId?.name,log.targetStudentId?.studentCode].filter(Boolean).join(' · ') || t('target_student')})</bdi>
               </span>
             ) : null}
           </div>
@@ -239,7 +242,7 @@ function NotificationsPageContent() {
         header: tCommon('status'),
         cell: (log) => {
           const statusKey = `status_${log.deliveryStatus || 'pending'}`;
-          const statusLabel = t(statusKey) || log.deliveryStatus;
+          const statusLabel = log.meta?.deliveryChannel==='in-app' ? (isArabic?'داخل النظام':'In app') : t(statusKey);
           const statusBadge =
             log.deliveryStatus === 'sent'
               ? 'badge-success'
@@ -294,7 +297,7 @@ function NotificationsPageContent() {
         header: t('sentAt'),
         cell: (log) => (
           <time className="text-xs text-muted font-mono" dateTime={log.createdAt}>
-            <bdi>{new Date(log.createdAt).toLocaleString(isArabic ? 'ar-EG' : 'en-US')}</bdi>
+            <bdi>{new Date(log.createdAt).toLocaleString(isArabic ? 'ar-EG' : 'en-GB',{timeZone:'Africa/Cairo'})}</bdi>
           </time>
         ),
       },
@@ -302,7 +305,7 @@ function NotificationsPageContent() {
         key: 'actions',
         header: isArabic ? 'إجراءات' : 'Actions',
         className: 'w-16 text-center',
-        cell: (log) => (
+        cell: (log) => user?.role === 'admin' && (
           <button
             type="button"
             onClick={() => setNotificationToDelete(log)}
@@ -314,7 +317,7 @@ function NotificationsPageContent() {
         ),
       },
     ],
-    [t, tCommon, isArabic],
+    [t, tCommon, isArabic,user?.role],
   );
 
   const openSendModal = () => {
@@ -378,15 +381,17 @@ function NotificationsPageContent() {
         icon={<Bell className="h-5 w-5 text-primary" />}
         subtitle={t('subtitle')}
       />
-      <AdminActionGroup rtl={isArabic} actions={[{
+      {canSend && <AdminActionGroup rtl={isArabic} actions={[{
         id: 'add',
         label: t('addNotification'),
         icon: <Plus />,
         size: 'default',
         variant: 'default',
         onSelect: openSendModal,
-      }]} />
-
+      }]} />}
+      {canRead && <>
+      <h2 className="text-lg font-semibold">{isArabic?"سجل إشعارات الطلاب":"Student notification history"}</h2>
+      <HistoryFilters history={history}/>
       <section className="overflow-hidden rounded-2xl border border-border bg-card/70">
         {notificationsQuery.isLoading ? (
           <LoadingState title={tCommon('loading')} />
@@ -402,6 +407,7 @@ function NotificationsPageContent() {
           <DataTable mobileCards rows={logs} columns={columns} />
         )}
       </section>
+      <HistoryPages history={history}/></>}
 
       <Modal
         open={isOpen}

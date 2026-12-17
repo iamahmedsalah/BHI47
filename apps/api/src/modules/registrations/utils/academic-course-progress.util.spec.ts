@@ -1,6 +1,30 @@
 import { mergeAcademicCourseProgress } from './academic-course-progress.util';
 
 describe('mergeAcademicCourseProgress', () => {
+  it('counts only four active courses, including a banned final at zero points', () => {
+    const grades = ['A', 'B', 'C', 'D', 'E'].map((courseCode, i) => ({
+      courseCode,
+      examType: 'final',
+      grade: i < 3 ? 100 : 0,
+      maxGrade: 100,
+      status: i < 3 ? 'present' : i === 3 ? 'banned' : 'withdrawn',
+    }));
+    const result = mergeAcademicCourseProgress({
+      grades,
+      courseCredits: { A: 3, B: 3, C: 3, D: 3, E: 4 },
+    });
+    expect(result).toMatchObject({
+      calculatedGpa: 3,
+      gradedCredits: 12,
+      failedCourses: ['D'],
+    });
+    expect(result.courseResults).toHaveLength(4);
+    expect(result.courseResults[3]).toMatchObject({
+      passed: false,
+      gradePoints: 0,
+    });
+  });
+
   it('marks a course passed from published coursework and final grades', () => {
     expect(
       mergeAcademicCourseProgress({

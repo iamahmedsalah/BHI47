@@ -1,3 +1,5 @@
+import type { NotificationHistoryDto } from './dto/notification.dto';
+import { normalizeSearchTerm } from '../../common/utils/search.util';
 import {
   Injectable,
   NotFoundException,
@@ -441,14 +443,54 @@ export class NotificationsService {
     });
   }
 
-  async listSentHistory(query: QueryNotificationDto) {
+  async listSentHistory(query: NotificationHistoryDto) {
     const { page, limit, skip } = buildPaginationOptions(query);
+    const filter: Record<string, unknown> = {};
+    if (query.target) filter.targetType = query.target;
+    if (query.delivery) filter.deliveryStatus = query.delivery;
+    if (query.read) filter['readBy.0'] = { $exists: query.read === 'read' };
+    if (query.kind === 'results')
+      filter['meta.controlReleaseId'] = { $exists: true };
+    if (query.kind === 'quiz') filter['meta.type'] = 'quiz';
+    if (query.kind === 'other') {
+      filter['meta.controlReleaseId'] = { $exists: false };
+      filter['meta.type'] = { $ne: 'quiz' };
+    }
+    if (query.date) {
+      filter.$expr = {
+        $eq: [
+          {
+            $dateToString: {
+              date: '$createdAt',
+              format: '%Y-%m-%d',
+              timezone: 'Africa/Cairo',
+            },
+          },
+          query.date,
+        ],
+      };
+    }
+    if (query.search?.trim()) {
+      const re = new RegExp(normalizeSearchTerm(query.search.trim()), 'i');
+      const matches = await this.userModel
+        .find({
+          role: 'student',
+          $or: [{ name: re }, { nameAr: re }, { studentCode: re }],
+        })
+        .distinct('_id');
+      filter.$or = [
+        { targetStudentId: { $in: matches } },
+        { title: re },
+        { body: re },
+      ];
+    }
 
     const [items, total] = await Promise.all([
       this.notificationModel.aggregate<
         Notification & { _id: Types.ObjectId; readCount: number }
       >([
-        { $sort: { createdAt: -1 } },
+        { $match: filter },
+        { $sort: { createdAt: -1, _id: -1 } },
         { $skip: skip },
         { $limit: limit },
         {
@@ -459,7 +501,7 @@ export class NotificationsService {
         },
         { $project: { hiddenBy: 0, dispatchPending: 0 } },
       ]),
-      this.notificationModel.countDocuments(),
+      this.notificationModel.countDocuments(filter),
     ]);
     const ids = [
       ...new Set(

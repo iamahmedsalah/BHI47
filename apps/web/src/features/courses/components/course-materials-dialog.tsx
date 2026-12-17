@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -847,12 +848,15 @@ export function CourseMaterialsDialog({
                 </span>
               </div>
             ) : isError && !isStudentBlocked ? (
-              <div role="alert" className="space-y-2 py-6 text-center text-sm">
-                <p>{getApiErrorMessage(error, isAr ? 'تعذر تحميل المرفقات' : 'Could not load materials')}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
-                  {isAr ? 'إعادة المحاولة' : 'Retry'}
-                </Button>
-              </div>
+              <RetryState
+                compact
+                message={getApiErrorMessage(
+                  error,
+                  isAr ? 'تعذر تحميل المرفقات' : 'Could not load materials',
+                )}
+                error={error}
+                onRetry={() => refetch()}
+              />
             ) : filteredMaterials.length === 0 ? (
               <div className="py-12 text-center rounded-xl border border-dashed border-border/80 bg-secondary/10">
                 <Layers className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />

@@ -87,6 +87,30 @@ describe('notification identity reads', () => {
 });
 
 describe('notification history projection', () => {
+  it('filters before pagination and uses the same filter for counts', async () => {
+    const aggregate = jest.fn().mockResolvedValue([]);
+    const countDocuments = jest.fn().mockResolvedValue(0);
+    const service: NotificationsService = Object.assign(
+      Object.create(NotificationsService.prototype) as NotificationsService,
+      { notificationModel: { aggregate, countDocuments } },
+    );
+    await service.listSentHistory({
+      kind: 'results',
+      target: 'student',
+      delivery: 'skipped',
+      read: 'unread',
+      date: '2026-12-17',
+    });
+    const filter = aggregate.mock.calls[0][0][0].$match;
+    expect(filter).toMatchObject({
+      'meta.controlReleaseId': { $exists: true },
+      targetType: 'student',
+      deliveryStatus: 'skipped',
+      'readBy.0': { $exists: false },
+    });
+    expect(countDocuments).toHaveBeenCalledWith(filter);
+  });
+
   it('keeps exact read totals and hydrates all reference types with one lookup', async () => {
     const id = new Types.ObjectId();
     const userId = new Types.ObjectId();
@@ -134,7 +158,7 @@ describe('notification history projection', () => {
     expect(result.items[0].targetStudentId).not.toHaveProperty('email');
     expect(find).toHaveBeenCalledTimes(1);
     expect(find.mock.calls[0][0]._id.$in).toEqual([String(userId)]);
-    expect(aggregate.mock.calls[0][0][3].$addFields.readCount).toEqual({
+    expect(aggregate.mock.calls[0][0][4].$addFields.readCount).toEqual({
       $size: { $ifNull: ['$readBy', []] },
     });
   });

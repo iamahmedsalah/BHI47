@@ -372,9 +372,7 @@ export default function AdmissionPeriodsPage({
         isLoading={query.isLoading}
         isError={query.isError}
         errorMessage={t("errors.load")}
-        onRetry={() => {
-          void query.refetch();
-        }}
+        onRetry={() => query.refetch()}
         retryLabel={t("retry")}
         emptyMessage={t("empty")}
         loadingMessage={t("loading")}

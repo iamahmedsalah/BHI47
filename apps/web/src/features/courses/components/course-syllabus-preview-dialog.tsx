@@ -1,9 +1,9 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle,
   Download,
   ExternalLink,
   FileText,
@@ -210,44 +210,27 @@ function SyllabusPreviewViewport({
             </p>
           </div>
         ) : pdfQuery.isError ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-amber-500/35 bg-amber-500/[0.08] p-8 text-center space-y-3"
-          >
-            <div className="mx-auto flex size-11 items-center justify-center rounded-squircle border border-amber-500/30 bg-amber-500/15 text-amber-500">
-              <AlertTriangle className="size-5" />
-            </div>
-            <p className="text-sm font-bold text-foreground">
-              {isMissingFile
+          <RetryState
+            error={pdfQuery.error}
+            retrying={pdfQuery.isFetching}
+            title={
+              isMissingFile
                 ? isAr
                   ? 'ملف المنهج غير متوفر حالياً على الخادم'
-                  : 'Syllabus File Missing on Server'
+                  : 'Syllabus file missing on server'
                 : isAr
                   ? 'تعذّر عرض ملف المنهج'
-                  : 'Could not display syllabus PDF'}
-            </p>
-            <p className="text-xs text-muted-foreground max-w-md mx-auto leading-relaxed">
-              {getApiErrorMessage(
-                pdfQuery.error,
-                isAr
-                  ? 'الملف غير موجود في وحدة التخزين الحالية. يرجى إعادة رفع ملف الـ PDF من إعدادات المقرر.'
-                  : 'The PDF file is missing from storage. Please re-upload it from course settings.',
-              )}
-            </p>
-            {!isMissingFile && (
-              <div className="pt-1">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void pdfQuery.refetch()}
-                  className="rounded-squircle text-xs cursor-pointer"
-                >
-                  {isAr ? 'إعادة المحاولة' : 'Retry'}
-                </Button>
-              </div>
-            )}
-          </div>
+                  : 'Could not display syllabus PDF'
+            }
+            message={
+              isMissingFile
+                ? isAr
+                  ? 'يرجى إعادة رفع ملف المنهج من إعدادات المقرر.'
+                  : 'Please re-upload the PDF in course settings.'
+                : getApiErrorMessage(pdfQuery.error)
+            }
+            onRetry={isMissingFile ? undefined : () => pdfQuery.refetch()}
+          />
         ) : (
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-secondary/20 px-3 py-2 text-xs">

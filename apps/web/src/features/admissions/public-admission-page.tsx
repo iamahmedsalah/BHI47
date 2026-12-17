@@ -1,4 +1,5 @@
 ﻿"use client";
+import { RetryState } from "@/components/ui/retry-state";
 import { useHydrated } from "@/hooks/use-hydrated";
 import NextImage from "next/image";
 import { getAdmissionErrorMessage } from "./admission-error";
@@ -156,27 +157,9 @@ function AdmissionCaptcha({
         }}
       />
       {widgetError && (
-        <div
-          role="alert"
-          className="flex items-center gap-2 rounded-xl bg-danger/10 border border-danger/20 px-3.5 py-2 text-xs text-danger font-medium"
-        >
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>
-            {configurationError
-              ? t("verificationUnavailable")
-              : t("captcha.failed")}
-          </span>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onToken("");
-              setRetryCounter((value) => value + 1);
-            }}
-          >
-            {t("retry")}
-          </Button>
-        </div>
+        <RetryState compact icon={ShieldCheck}
+          message={configurationError ? t("verificationUnavailable") : t("captcha.failed")}
+          onRetry={() => { onToken(""); setRetryCounter(value => value + 1); }} />
       )}
       <div
         ref={element}

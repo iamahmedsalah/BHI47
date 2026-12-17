@@ -1,5 +1,7 @@
 "use client";
 
+import { useAuth } from "@/providers/auth-provider";
+import { PERMISSIONS } from "@student-portal/shared";
 import { AcademicYearSelect } from "@/components/ui/academic-year-select";
 
 import { useEffect, useState } from "react";
@@ -67,6 +69,7 @@ type Confirmation = { expectedVersion: string } & (
       action: "decide";
       request: EnrollmentWithdrawalRequest;
       decision: "approve" | "reject";
+      rejectionReason?: string;
     }
 );
 const maxSelectedCourses = 50;
@@ -89,6 +92,8 @@ export function StudentCourseEnrollmentDialog({
   principalId: string;
   onClose: () => void;
 }) {
+  const { user } = useAuth();
+  const canDecide = user?.role === "admin" || (user?.permissions?.includes(PERMISSIONS.CONTROL_ACCESS) && user?.permissions?.includes(PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE));
   const ar = locale === "ar";
   const text = (arabic: string, english: string) => (ar ? arabic : english);
   const client = useQueryClient();
@@ -203,6 +208,7 @@ export function StudentCourseEnrollmentDialog({
           change.request,
           change.decision,
           change.expectedVersion,
+          change.rejectionReason?.trim(),
         );
       } else if (change.course._id) {
         await changeStudentEnrollment(
@@ -508,7 +514,7 @@ export function StudentCourseEnrollmentDialog({
                                   <p className="text-xs">{request.reason}</p>
                                 )}
                               </div>
-                              {request.state === "pending" && (
+                              {canDecide && request.state === "pending" && (
                                 <div className="flex gap-2">
                                   <Button
                                     size="sm"
@@ -980,6 +986,18 @@ export function StudentCourseEnrollmentDialog({
                 {confirmation.request.creditHours}{" "}
                 {text("ساعة معتمدة", "credit hours")}
                 <br />
+                {confirmation.decision === "reject" && (
+                  <input
+                    className="my-2 block w-full rounded-lg border bg-background p-2"
+                    maxLength={500}
+                    aria-label={text("سبب الرفض", "Reason for rejection")}
+                    placeholder={text("سبب الرفض", "Reason for rejection")}
+                    value={confirmation.rejectionReason ?? ""}
+                    onChange={(event) =>
+                      setConfirmation({ ...confirmation, rejectionReason: event.target.value })
+                    }
+                  />
+                )}
                 {confirmation.decision === "approve" &&
                   confirmation.request.marks.map((mark) => (
                     <span className="block" key={mark.component}>
@@ -1025,7 +1043,7 @@ export function StudentCourseEnrollmentDialog({
         }
         confirmLabel={text("تأكيد", "Confirm")}
         cancelLabel={text("إلغاء", "Cancel")}
-        disabled={mutation.isPending || !detail.data}
+        disabled={mutation.isPending || !detail.data || (confirmation?.action === "decide" && confirmation.decision === "reject" && !confirmation.rejectionReason?.trim())}
         onConfirm={() => {
           if (!confirmation || !detail.data || mutation.isPending) return;
           mutation.mutate(confirmation);

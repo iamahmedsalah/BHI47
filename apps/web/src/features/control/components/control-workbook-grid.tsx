@@ -1,5 +1,7 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
+import { IcTransferDialog } from "./control-ic-transfer-dialog";
 import { ControlAttemptDialog } from "./control-attempt-dialog";
 
 import React, {
@@ -30,6 +32,7 @@ import {
   FileSpreadsheet,
   ClipboardList,
   Clock3,
+  ArrowRightLeft,
   GitCompareArrows,
   Upload,
   History,
@@ -298,6 +301,7 @@ export function ControlWorkbookGrid({
   const { sheet, capabilities } = detail;
   const key = sheet.component;
   const [graceOpen, setGraceOpen] = useState(false);
+  const [icOpen, setIcOpen] = useState(false);
   const [courseworkOpen, setCourseworkOpen] = useState(false);
   const [partialOpenDialog, setPartialOpenDialog] = useState(false);
   const [partialAction, setPartialAction] = useState<
@@ -358,6 +362,7 @@ export function ControlWorkbookGrid({
   const [drafts, setDrafts] = useState<Record<string, Draft>>(
     restoredDraft ?? {},
   );
+  const [withdrawalReason, setWithdrawalReason] = useState("");
   const [withdrawalRow, setWithdrawalRow] = useState<WorkbookRow | null>(null);
   const [militaryWithdrawal, setMilitaryWithdrawal] = useState(false);
   const [requestingWithdrawal, setRequestingWithdrawal] = useState(false);
@@ -559,7 +564,7 @@ export function ControlWorkbookGrid({
         if (mark.score != null) {
           scoreSum += mark.score;
           scoredCount += 1;
-          if (mark.score > threshold) passed += 1;
+          if (mark.score >= threshold) passed += 1;
         }
       } else if (mark.status === "banned") {
         bannedCount += 1;
@@ -817,8 +822,8 @@ export function ControlWorkbookGrid({
       }
       if (filter === "aboveMid") return mark.score >= scoreMetrics.midpoint;
       if (filter === "belowMid") return mark.score < scoreMetrics.midpoint;
-      if (filter === "passed") return mark.score > activePassThreshold;
-      if (filter === "failed") return mark.score <= activePassThreshold;
+      if (filter === "passed") return mark.score >= activePassThreshold;
+      if (filter === "failed") return mark.score < activePassThreshold;
       if (filter === "fullMark") return mark.score >= scoreMetrics.maxMark;
       if (filter === "zero") return mark.score === 0;
       return true;
@@ -1641,6 +1646,23 @@ export function ControlWorkbookGrid({
         </span>
       );
     };
+    if (key === "final" && canChangeExamStatus && caps.canEditReview && sheet.workflowState === "APPROVED" &&
+      !sheet.locked && !row.notRegistered && !workflowChanged && !accessLost && !draft) {
+      return <div className="flex flex-wrap items-center gap-2">
+        {statusLabel(status ?? NOT_ENTERED)}
+        <Select value="" onValueChange={(value) => {
+          setWithdrawalReason("");
+          setMilitaryWithdrawal(value === "military_withdrawal");
+          setWithdrawalRow(row);
+        }}>
+          <SelectTrigger aria-label={t("withdrawalRequest")} className="h-8 text-xs"><SelectValue placeholder={t("withdrawalRequest")} /></SelectTrigger>
+          <SelectContent dir={rtl ? "rtl" : "ltr"}>
+            <SelectItem value="withdrawn">{statusLabel("withdrawn")}</SelectItem>
+            <SelectItem value="military_withdrawal">{statusLabel("military_withdrawal")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>;
+    }
     if (!canChangeExamStatus || !canEditRow(row)) {
       return (
         <span className="inline-flex rounded-md border px-2 py-1 text-xs font-medium">
@@ -1658,6 +1680,7 @@ export function ControlWorkbookGrid({
         value={status ?? NOT_ENTERED}
         onValueChange={(value) => {
           if (value === "withdrawn" || value === "military_withdrawal") {
+            setWithdrawalReason("");
             setMilitaryWithdrawal(value === "military_withdrawal");
             setWithdrawalRow(row);
           }
@@ -1859,10 +1882,12 @@ export function ControlWorkbookGrid({
     const content = workbook.isLoading ? (
       <ControlWorkbookLoading />
     ) : (
-      <div role="alert">
-        {getApiErrorMessage(workbook.error)}{" "}
-        <Button onClick={() => void workbook.refetch()}>{t("retry")}</Button>
-      </div>
+      <RetryState
+        message={getApiErrorMessage(workbook.error)}
+        error={workbook.error}
+        retrying={workbook.isFetching}
+        onRetry={() => workbook.refetch()}
+      />
     );
     return (
       <div dir={rtl ? "rtl" : "ltr"} className="space-y-3">
@@ -1871,6 +1896,16 @@ export function ControlWorkbookGrid({
       </div>
     );
   }
+
+  const icAction: AdminAction | null = key === "final" && caps.canCarryIc ? {
+    id: "carry-ic",
+    label: rtl ? "ترحيل درجات IC" : "Carry IC marks",
+    icon: <ArrowRightLeft className="size-4" />,
+    disabled: busy || saving || workflowChanged,
+    onSelect: async () => {
+      if (sheet.locked || await save()) setIcOpen(true);
+    },
+  } : null;
 
   const sheetTools: (AdminAction | null)[] = [
     key === "coursework" && (caps.canPreviewCoursework || caps.canApplyCoursework) ? {
@@ -1975,6 +2010,7 @@ export function ControlWorkbookGrid({
               })}
               <br />
               {t("withdrawalWarning")}
+              <input value={withdrawalReason} onChange={e=>setWithdrawalReason(e.target.value)} maxLength={500} className="mt-3 block w-full rounded-lg border bg-background p-2" placeholder={rtl?"سبب الانسحاب (اختياري)":"Withdrawal reason (optional)"} />
             </>
           }
           onOpenChange={(open) => {
@@ -1993,6 +2029,7 @@ export function ControlWorkbookGrid({
                   expectedRev: withdrawalRow.components.final?.rev ?? 0,
                   opId: crypto.randomUUID(),
                   withdrawalRequested: true,
+                  reason: withdrawalReason.trim() || undefined,
                   withdrawalKind: militaryWithdrawal ? "military" : "standard",
                 },
               ],
@@ -2048,8 +2085,8 @@ export function ControlWorkbookGrid({
                   </DialogTitle>
                   <DialogDescription className="text-start text-xs">
                     {rtl
-                      ? `حدد الدرجة التي يُحسب بعدها الطالب ناجحًا في ${t(passRate.component)} (الدرجة العظمى: ${detail.rules.max}).`
-                      : `Set the mark above which a student is counted as passing in ${t(passRate.component)} (Max mark: ${detail.rules.max}).`}
+                      ? `يُحتسب الطالب ناجحًا إذا حصل على هذه الدرجة أو أكثر في ${t(passRate.component)} (الدرجة العظمى: ${detail.rules.max}).`
+                      : `Set the minimum passing mark (inclusive) for ${t(passRate.component)} (Max mark: ${detail.rules.max}).`}
                   </DialogDescription>
                 </div>
               </div>
@@ -2073,7 +2110,7 @@ export function ControlWorkbookGrid({
                       Number(
                         mark.status === "present" &&
                           mark.score != null &&
-                          mark.score > parsedNext,
+                          mark.score >= parsedNext,
                       )
                     );
                   }, 0)
@@ -2128,8 +2165,8 @@ export function ControlWorkbookGrid({
                         <div className="rounded-xl border border-border/60 bg-card/85 px-3 py-2.5 text-center flex-1">
                           <span className="block text-[11px] text-muted-foreground">
                             {rtl
-                              ? `الحالية (> ${passRate.threshold})`
-                              : `Current (> ${passRate.threshold})`}
+                              ? `الحالية (\u2066≥ ${passRate.threshold}\u2069)`
+                              : `Current (≥ ${passRate.threshold})`}
                           </span>
                           <bdi className="mt-0.5 block text-lg font-extrabold tabular-nums text-foreground">
                             {pctFmt.format(passRate.ratio)}
@@ -2160,8 +2197,8 @@ export function ControlWorkbookGrid({
                             )}
                           >
                             {rtl
-                              ? `الجديدة (> ${isValidNext ? parsedNext : passRate.threshold})`
-                              : `New (> ${isValidNext ? parsedNext : passRate.threshold})`}
+                              ? `الجديدة (\u2066≥ ${isValidNext ? parsedNext : passRate.threshold}\u2069)`
+                              : `New (≥ ${isValidNext ? parsedNext : passRate.threshold})`}
                           </span>
                           <bdi
                             className={cn(
@@ -2246,12 +2283,21 @@ export function ControlWorkbookGrid({
           </DialogContent>
         </Dialog>
       )}
+      {icOpen && (
+        <IcTransferDialog
+          detail={detail}
+          locale={locale}
+          onClose={() => setIcOpen(false)}
+          onCarried={refresh}
+        />
+      )}
       {!sheet.locked && attemptDialog && (
         <ControlAttemptDialog
           sheetId={sheet.id}
           locale={locale}
           approval={attemptDialog.approval}
-          canCarry={caps.canEdit && caps.canReview}
+          detail={detail}
+          canCarry={Boolean(caps.canCarryIc && caps.canEdit && ["DRAFT", "RETURNED"].includes(sheet.workflowState))}
           onClose={() => setAttemptDialog(null)}
           onCarried={refresh}
           onApproved={async (review) => {
@@ -2264,7 +2310,7 @@ export function ControlWorkbookGrid({
           }}
         />
       )}
-      {!sheet.locked && partialOpenDialog && caps.canOpenPartial && (
+      {key === "midterm" && !sheet.locked && partialOpenDialog && caps.canOpenPartial && (
         <ControlPartialOpenDialog
           open={partialOpenDialog}
           onOpenChange={setPartialOpenDialog}
@@ -2388,7 +2434,7 @@ export function ControlWorkbookGrid({
           ))}
         </div>
       </div>
-      <AdminActionGroup actions={sheet.locked ? [backAction] : [backAction, ...sheetTools]} rtl={rtl} />
+      <AdminActionGroup actions={sheet.locked ? [backAction, icAction] : [backAction, icAction, ...sheetTools]} rtl={rtl} />
       {/* Primary Governance & Workflow Actions Strip */}
       <div
         inert={sheet.locked}
@@ -2518,7 +2564,7 @@ export function ControlWorkbookGrid({
               </>
             )}
 
-          {caps.canOpenPartial &&
+          {key === "midterm" && caps.canOpenPartial &&
             sheet.workflowState === "APPROVED" &&
             !sheet.locked && (
               <Button
@@ -3015,8 +3061,8 @@ export function ControlWorkbookGrid({
                       }
                       title={
                         rtl
-                          ? `تعديل حد درجة النجاح (الحالي > ${passRate.threshold})`
-                          : `Edit pass mark threshold (current > ${passRate.threshold})`
+                          ? `تعديل حد درجة النجاح (الحالي \u2066≥ ${passRate.threshold}\u2069)`
+                          : `Edit pass mark threshold (current ≥ ${passRate.threshold})`
                       }
                       className="inline-flex size-6 items-center justify-center rounded-squircle text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary cursor-pointer"
                     >

@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -453,15 +454,13 @@ export function ControlBulkApprovalDialog({
                       </Button>
                     </div>
                     {courses.isError && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => void courses.refetch()}
-                      >
-                        {isAr
-                          ? "إعادة تحميل المقررات"
-                          : "Retry loading courses"}
-                      </Button>
+                      <RetryState
+                        compact
+                        message={isAr ? "تعذّر تحميل المقررات" : "Could not load courses"}
+                        error={courses.error}
+                        retrying={courses.isFetching}
+                        onRetry={() => courses.refetch()}
+                      />
                     )}
                     {courses.isLoading ? (
                       <Loader2 className="size-4 animate-spin" />

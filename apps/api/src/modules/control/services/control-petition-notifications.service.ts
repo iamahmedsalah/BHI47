@@ -229,6 +229,49 @@ export class ControlPetitionNotificationsService {
     };
   }
 
+  async markAllRead(user: AuthenticatedUser) {
+    const { submitted, decided } = await this.audience(user);
+    const now = new Date();
+    if (decided) {
+      await this.petitions.updateMany(
+        {
+          $and: [decided, { reviewedAt: { $lte: now }, requesterSeenAt: null }],
+        } as QueryFilter<ControlPetition>,
+        { $set: { requesterSeenAt: now } },
+      );
+    }
+    if (submitted) {
+      const receipts = this.petitions.db.collection<{
+        _id: string;
+        readAt: Date;
+      }>(READ_COLLECTION);
+      const cursor = this.petitions
+        .find({
+          $and: [submitted, { requestedAt: { $lte: now } }],
+        } as QueryFilter<ControlPetition>)
+        .select('_id')
+        .lean()
+        .cursor();
+      const flush = (ids: string[]) =>
+        receipts.bulkWrite(
+          ids.map((_id) => ({
+            updateOne: {
+              filter: { _id },
+              update: { $setOnInsert: { readAt: now } },
+              upsert: true,
+            },
+          })),
+        );
+      const ids: string[] = [];
+      for await (const row of cursor) {
+        ids.push(user._id + ':' + String(row._id));
+        if (ids.length === 500) await flush(ids.splice(0));
+      }
+      if (ids.length) await flush(ids);
+    }
+    return { read: true };
+  }
+
   async markRead(
     user: AuthenticatedUser,
     { petitionId, kind }: ReadControlPetitionNotificationDto,

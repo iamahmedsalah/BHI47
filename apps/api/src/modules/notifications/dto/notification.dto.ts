@@ -1,5 +1,9 @@
 import {
   IsBoolean,
+  IsIn,
+  IsDateString,
+  Matches,
+  MaxLength,
   IsEnum,
   IsNotEmpty,
   IsOptional,
@@ -81,4 +85,15 @@ export class QueryNotificationDto {
   @IsString()
   @IsOptional()
   _t?: string;
+}
+
+export class NotificationHistoryDto extends QueryNotificationDto {
+  @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @IsIn(['results', 'quiz', 'other']) kind?: string;
+  @IsOptional() @IsIn(['all', 'level', 'student']) target?: string;
+  @IsOptional()
+  @IsIn(['pending', 'queued', 'sent', 'failed', 'skipped'])
+  delivery?: string;
+  @IsOptional() @IsIn(['read', 'unread']) read?: string;
+  @IsOptional() @IsDateString() @Matches(/^\d{4}-\d{2}-\d{2}$/) date?: string;
 }

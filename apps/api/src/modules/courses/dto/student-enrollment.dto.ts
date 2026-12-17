@@ -37,9 +37,24 @@ class StudentEnrollmentVersionDto extends StudentEnrollmentTermDto {
 export class StudentEnrollmentMutationDto extends StudentEnrollmentVersionDto {
   @IsMongoId() courseId!: string;
 }
+export class WithdrawalQueueDto {
+  @IsOptional() @IsMongoId() courseId?: string;
+  @IsOptional() @IsMongoId() requestId?: string;
+  @IsOptional() @IsIn(['mine']) view?: 'mine';
+  @IsOptional() @IsIn(['standard', 'military']) kind?: 'standard' | 'military';
+  @IsOptional() @IsString() @Matches(/^\d{4}-\d{4}$/) academicYear?: string;
+  @IsOptional() @IsIn(['first', 'second', 'summer']) semester?: string;
+  @IsOptional() @IsIn(COURSE_LEVEL_VALUES) level?: CourseLevel;
+  @IsOptional() @IsString() @MaxLength(100) search?: string;
+  @IsOptional() @IsString() @MaxLength(100) course?: string;
+  @IsOptional() @IsIn(['pending', 'approved', 'rejected']) state?:
+    'pending' | 'approved' | 'rejected';
+  @IsOptional() @Matches(/^[1-9]\d{0,5}$/) page?: string;
+}
 export class DecideControlWithdrawalDto extends StudentEnrollmentVersionDto {
   @IsIn(['approve', 'reject'])
   decision!: 'approve' | 'reject';
+  @IsOptional() @IsString() @MaxLength(500) rejectionReason?: string;
 
   @IsString()
   @Matches(/^[a-f0-9]{64}$/)

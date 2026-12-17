@@ -1,7 +1,7 @@
-import { AlertCircle, Inbox, Loader2 } from 'lucide-react';
+import { Inbox, Loader2 } from 'lucide-react';
 import { ReactNode } from 'react';
 import { getApiErrorDetails } from '@/lib/api';
-import { Button } from './button';
+import { RetryState } from './retry-state';
 
 export function LoadingState({
   title = 'Loading...',
@@ -51,72 +51,20 @@ export function EmptyState({
 }
 
 export function ErrorState({
-  title = 'Something went wrong',
-  description,
-  error,
-  code,
-  reason,
-  onRetry,
+  title, description, error, code, reason, onRetry, retrying,
 }: {
   title?: string;
   description?: string;
   error?: unknown;
   code?: string;
   reason?: string;
-  onRetry?: () => void;
+  onRetry?: () => unknown;
+  retrying?: boolean;
 }) {
   const details = error ? getApiErrorDetails(error, description ?? title) : null;
-  const message = description ?? details?.message ?? 'An unexpected error occurred';
-  const displayCode = code ?? details?.code;
-  const displayReason = reason ?? details?.reason;
-  const hasDiagnostics = Boolean(displayCode || displayReason || details?.path);
-
-  return (
-    <div className="flex min-h-56 flex-col items-center justify-center gap-4 p-8 text-center animate-in fade-in zoom-in-95 duration-200">
-      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-danger/10 text-danger shadow-[0_0_15px_rgba(239,68,68,0.15)]">
-        <AlertCircle className="h-7 w-7" />
-      </div>
-      <div className="space-y-1">
-        <p className="text-base font-bold text-foreground">{title}</p>
-        {message ? (
-          <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-            {message}
-          </p>
-        ) : null}
-      </div>
-      {hasDiagnostics ? (
-        <div className="mt-2 w-full max-w-md rounded-xl border border-danger/20 bg-danger/5 p-4 text-start text-xs text-danger shadow-inner">
-          <div className="flex flex-col gap-2 font-mono">
-            {displayCode && (
-              <div className="flex items-start gap-2">
-                <span className="font-semibold text-danger/70 min-w-16">Code:</span>
-                <span className="select-all rounded bg-danger/10 px-1.5 py-0.5 font-bold">
-                  {displayCode}
-                </span>
-              </div>
-            )}
-            {displayReason && (
-              <div className="flex items-start gap-2">
-                <span className="font-semibold text-danger/70 min-w-16">Reason:</span>
-                <span className="leading-relaxed">{displayReason}</span>
-              </div>
-            )}
-            {details?.path && (
-              <div className="flex items-start gap-2 border-t border-danger/10 pt-1.5 mt-0.5 text-[10px] text-danger/60">
-                <span className="font-semibold min-w-16">Path:</span>
-                <span className="truncate">{details.path}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      ) : null}
-      {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry} className="mt-2">
-          Retry
-        </Button>
-      ) : null}
-    </div>
-  );
+  return <RetryState title={title} message={description ?? details?.message} error={error}
+    code={code ?? details?.code} reason={reason ?? details?.reason}
+    onRetry={onRetry} retrying={retrying} />;
 }
 
 export function AlertMessage({

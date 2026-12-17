@@ -1,3 +1,4 @@
+import { NotificationHistoryDto } from './dto/notification.dto';
 import {
   Body,
   Controller,
@@ -160,7 +161,7 @@ export class NotificationsController {
   @ApiOperation({
     summary: 'List all previously sent notifications (Admin/Staff)',
   })
-  async listSentHistory(@Query() query: QueryNotificationDto) {
+  async listSentHistory(@Query() query: NotificationHistoryDto) {
     return this.notificationsService.listSentHistory(query);
   }
 

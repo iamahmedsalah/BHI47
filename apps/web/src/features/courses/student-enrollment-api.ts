@@ -122,9 +122,10 @@ export async function changeStudentEnrollment(
 export async function decideEnrollmentWithdrawal(
   studentId: string,
   term: EnrollmentTerm,
-  request: EnrollmentWithdrawalRequest,
+  request: Pick<EnrollmentWithdrawalRequest, "id" | "markVersion">,
   decision: "approve" | "reject",
   expectedVersion: string,
+  rejectionReason?: string,
 ) {
   return api.post(
     `${base}/${studentId}/withdrawal-requests/${encodeURIComponent(request.id)}/decision`,
@@ -133,6 +134,7 @@ export async function decideEnrollmentWithdrawal(
       decision,
       expectedVersion,
       markVersion: request.markVersion,
+      rejectionReason,
     },
   );
 }

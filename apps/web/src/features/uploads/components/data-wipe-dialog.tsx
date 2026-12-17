@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -1481,25 +1482,18 @@ export function DataWipeDialog({
                     </div>
                   </>
                 ) : previewQuery.isError ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/[0.08] px-3 py-2.5 text-xs text-rose-300">
-                    <span>
-                      {getApiErrorMessage(
-                        previewQuery.error,
-                        isAr
-                          ? "تعذر حساب معاينة المسح. يرجى المحاولة مرة أخرى."
-                          : "Failed to load dry-run preview. Please try again.",
-                      )}
-                    </span>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void previewQuery.refetch()}
-                      className="h-auto min-h-8 rounded-squircle px-2.5 py-1 text-[11px]"
-                    >
-                      {isAr ? "إعادة المحاولة" : "Retry"}
-                    </Button>
-                  </div>
+                  <RetryState
+                    compact
+                    message={getApiErrorMessage(
+                      previewQuery.error,
+                      isAr
+                        ? "تعذر حساب معاينة المسح. يرجى المحاولة مرة أخرى."
+                        : "Failed to load dry-run preview. Please try again.",
+                    )}
+                    error={previewQuery.error}
+                    retrying={previewQuery.isFetching}
+                    onRetry={() => previewQuery.refetch()}
+                  />
                 ) : null}
               </div>
             </div>

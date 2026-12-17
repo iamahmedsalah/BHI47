@@ -303,7 +303,7 @@ describe('Control real replica-set persistence, approval and Grades visibility',
       connection.model('StudentProfile') as never,
       model('ControlImportFileBatch', ControlImportFileBatchSchema) as never,
     );
-  }, 120000);
+  }, Number(process.env.CONTROL_TEST_FIXTURE_TIMEOUT_MS) || 120000);
   afterAll(async () => {
     if (connection) {
       const releaseIds = (
@@ -2783,6 +2783,8 @@ describe('Control real replica-set persistence, approval and Grades visibility',
   });
 
   it('confirms Excel military withdrawals and publishes peers while registration reviews the withdrawal', async () => {
+    if (jest.isMockFunction(grades.syncPublishedAcademicProgress))
+      academicSyncSpy.mockRestore();
     const term = { academicYear: '2097-2098', semester: 'second' as const };
     const registration = connection.model('CourseRegistration');
     const profiles = connection.model('StudentProfile');
@@ -2856,6 +2858,8 @@ describe('Control real replica-set persistence, approval and Grades visibility',
       {} as never,
       { delPattern: async () => {} } as never,
       {} as never,
+      new ControlAccessService(connection.model('Course') as never, {} as never),
+      grades,
     );
     const request = change({
       studentId: String(pmStudentId),
@@ -2884,6 +2888,7 @@ describe('Control real replica-set persistence, approval and Grades visibility',
         ...term,
         expectedVersion: enrollmentBefore.version,
         markVersion: enrollmentBefore.withdrawalRequests[0].markVersion,
+        rejectionReason: 'Review supporting documents',
         decision: 'reject',
       },
     );
@@ -2945,7 +2950,26 @@ describe('Control real replica-set persistence, approval and Grades visibility',
     ]);
     expect(await releases.studentMarks(pmStudentId)).toHaveLength(0);
     const current = await enrollment.detail(String(pmStudentId), term);
+    for (const person of [actor,reviewer]) {
+      await connection.model('User').collection.updateOne(
+        { _id: new Types.ObjectId(person._id) },
+        { $set: { name: person.name, nameAr: person.name + ' AR' } },
+        { upsert: true },
+      );
+    }
+    const withdrawalQueue = await enrollment.listWithdrawals(reviewer, { ...term, state: 'pending', search: 'PM0001' });
     const pending = current.withdrawalRequests[0];
+    expect(withdrawalQueue.items).toEqual([expect.objectContaining({
+      id: pending.id, expectedVersion: current.version, markVersion: pending.markVersion,
+    })]);
+    expect(withdrawalQueue.groups).toEqual([expect.objectContaining({
+      courseId, total:1, pending:1,
+    })]);
+    expect(withdrawalQueue.items[0]).toMatchObject({
+      requester: actor.name, requesterAr: actor.name+' AR',
+    });
+    expect((await enrollment.listWithdrawals(reviewer, {...term,view:'mine'})).total).toBe(0);
+    expect((await enrollment.listWithdrawals(actor, {...term,view:'mine',kind:'military',courseId:String(courseId)})).total).toBe(1);
     expect(pending.kind).toBe('military');
     const decision = {
       ...term,
@@ -2993,6 +3017,16 @@ describe('Control real replica-set persistence, approval and Grades visibility',
       letterGrade: 'B+',
       gradePoints: 3.3,
     });
+    const reviewed = await enrollment.listWithdrawals(reviewer, {
+      requestId:withdrawalQueue.items[0].requestId,
+    });
+    expect(reviewed.items[0]).toMatchObject({
+      state:'approved', reviewer:reviewer.name, reviewerAr: reviewer.name+' AR',
+    });
+    const activeWorkbook = await workbook.workbook(actor, finalId);
+    expect(activeWorkbook.rows.map(row => row.studentId)).not.toContain(String(pmStudentId));
+    const report = await workbook.workbook(actor, finalId, 'report');
+    expect(report.rows).toContainEqual(expect.objectContaining({ studentId: String(pmStudentId), withdrawal: 'approved' }));
     const published = await activate();
     expect(await releases.studentMarks(pmStudentId)).toMatchObject([
       {
@@ -3045,6 +3079,67 @@ describe('Control real replica-set persistence, approval and Grades visibility',
           .findOne({ _id: published._id })
       )?.results,
     ).toMatchObject(oldOutcomes);
+
+    // The peer already has a published B+ in this course. Keep four A
+    // results and verify the new GPA before any further publication.
+    const others = ['OTHER1', 'OTHER2', 'OTHER3', 'OTHER4'];
+    await registration.collection.updateOne(
+      { studentId: pmPeerId, ...term },
+      { $set: { courses: ['SYNTH101', ...others], totalCreditHours: 15 } },
+    );
+    await connection.models.StudentAcademicProfile.collection.insertOne({
+      studentId: pmPeerId,
+      academicLevel: '1',
+      semester: 'second',
+      completedCreditHours: 0,
+      gpa: 0,
+    });
+    for (const code of others) {
+      const otherId = new Types.ObjectId();
+      await connection.models.Course.collection.insertOne({
+        _id: otherId, code, name: code, creditHours: 3,
+      });
+      await gradeModel.create({
+        ...term,
+        studentId: pmPeerId,
+        studentCode: 'PM0002',
+        courseId: otherId,
+        courseName: code,
+        courseCode: code,
+        examType: 'final',
+        grade: 100,
+        maxGrade: 100,
+        status: 'present',
+        isPublished: true,
+      });
+    }
+    await grades.syncPublishedAcademicProgress([pmPeerId]);
+    const peerProgress = () =>
+      connection.models.StudentAcademicProfile.findOne({ studentId: pmPeerId }).lean();
+    expect(await peerProgress()).toMatchObject({ gpa: 3.86, completedCreditHours: 15 });
+    const afterPublication = await marks.applyChanges(actor, finalId, {
+      changes: [change({
+        studentId: String(pmPeerId),
+        expectedRev: 1,
+        score: undefined,
+        withdrawalRequested: true,
+      })],
+    });
+    expect(afterPublication.summary.ok).toBe(1);
+    const [peerRequest] = (await enrollment.listWithdrawals(reviewer, {
+      ...term, state: 'pending', search: 'PM0002',
+    })).items;
+    expect(await releases.studentMarks(pmPeerId)).toHaveLength(3);
+    await enrollment.decideWithdrawal(reviewer, String(pmPeerId), peerRequest.id, {
+      ...term,
+      expectedVersion: peerRequest.expectedVersion,
+      markVersion: peerRequest.markVersion,
+      decision: 'approve',
+    });
+    expect(await registration.findOne({ studentId: pmPeerId, ...term }).lean())
+      .toMatchObject({ courses: others, totalCreditHours: 12 });
+    expect(await releases.studentMarks(pmPeerId)).toHaveLength(0);
+    expect(await peerProgress()).toMatchObject({ gpa: 4, completedCreditHours: 12 });
   }, 90000);
 
   it('regrades historical Excel by exact term and rejects marks changed after preview', async () => {

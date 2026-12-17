@@ -52,7 +52,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { FilterBar } from "@/components/ui/filter-bar";
-import { AcademicYearSelect, useAcademicYearOptions } from "@/components/ui/academic-year-select";
+import { AcademicYearRetry, AcademicYearSelect, useAcademicYearOptions } from "@/components/ui/academic-year-select";
 import { HelpNote } from "@/components/ui/help-note";
 import { Label } from "@/components/ui/label";
 import { PageSkeletonLoader } from "@/components/ui/page-suspense-fallback";
@@ -928,7 +928,7 @@ function ControlHomeContent() {
         />
 
         <FilterBar
-          compact
+          feedback={<AcademicYearRetry years={years} />} compact
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder={
@@ -939,8 +939,7 @@ function ControlHomeContent() {
           wrapFilters
         >
           <div className="w-full sm:w-40">
-            <AcademicYearSelect
-              value={academicYear}
+            <AcademicYearSelect inlineError={false} value={academicYear}
               onChange={(year) => setFilter("academicYear", year)}
               showLabel={false}
             />
@@ -1127,7 +1126,7 @@ function ControlHomeContent() {
           <ControlWorkbookLoading stage="openingSheet" />
         )}
 
-        {!isLoading && !isError && !coursesData?.items.length && (
+        {hasTerm && coursesData && !isLoading && !isError && !coursesData.items.length && (
           <div className="rounded-xl border p-4 text-sm space-y-2">
             <p>{releaseText("emptyHelp")}</p>
             <a
@@ -1138,9 +1137,9 @@ function ControlHomeContent() {
             </a>
           </div>
         )}
-        {isLoading ? (
+        {isLoading || (!hasTerm && years.isLoading) ? (
           <ControlWorkbookLoading stage="loadingList" />
-        ) : (
+        ) : hasTerm && (
           <DataTableShell
             columns={columns}
             mobileCourseList
@@ -1154,8 +1153,7 @@ function ControlHomeContent() {
             isError={isError || liveAccessLost}
             error={liveAccessLost ? live.error : error}
             onRetry={() => {
-              if (liveAccessLost) void live.refetch();
-              else void refetch();
+              return liveAccessLost ? live.refetch() : refetch();
             }}
             enableSelection
             selectedKeys={selectedCourses.map((course) => course.courseId)}

@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -116,12 +117,7 @@ export function GradingSchemeDialog({
         {isLoading ? (
           <p>{t("loading")}</p>
         ) : error ? (
-          <div role="alert">
-            <p>{getApiErrorMessage(error)}</p>
-            <Button variant="outline" onClick={() => void refetch()}>
-              {t("retry")}
-            </Button>
-          </div>
+          <RetryState compact message={getApiErrorMessage(error)} error={error} onRetry={()=>refetch()} />
         ) : (
           <div className="min-h-0 space-y-4 overflow-y-auto">
             <ControlHelpNotes scheme />

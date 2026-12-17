@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -1066,33 +1067,29 @@ function PreviewViewport({
             </p>
           </div>
         ) : previewQuery.isError || (needsBinaryStream && binaryQuery.isError) ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-border/60 bg-secondary/20 p-8 text-center space-y-3"
-          >
-            <p className="text-sm font-semibold text-foreground">
-              {isNotFound
-                ? isAr
-                  ? 'المعاينة غير متاحة حالياً. يمكنك تجربة تحميل الملف مباشرة.'
-                  : 'Preview is currently unavailable. You can try downloading the file directly.'
-                : getApiErrorMessage(
-                    activeError,
-                    isAr ? 'تعذّر تحضير معاينة هذا الملف' : 'Could not prepare file preview',
-                  )}
-            </p>
+          <div className="space-y-2 p-4">
+            <RetryState
+              compact
+              error={activeError}
+              message={
+                isNotFound
+                  ? isAr
+                    ? 'المعاينة غير متاحة حالياً. يمكنك تجربة تحميل الملف مباشرة.'
+                    : 'Preview is currently unavailable. Try downloading the file directly.'
+                  : getApiErrorMessage(
+                      activeError,
+                      isAr ? 'تعذّر تحضير معاينة هذا الملف' : 'Could not prepare file preview',
+                    )
+              }
+              retrying={previewQuery.isFetching || binaryQuery.isFetching}
+              onRetry={() =>
+                Promise.all([
+                  previewQuery.isError && previewQuery.refetch(),
+                  binaryQuery.isError && binaryQuery.refetch(),
+                ])
+              }
+            />
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  if (previewQuery.isError) void previewQuery.refetch();
-                  if (binaryQuery.isError) void binaryQuery.refetch();
-                }}
-                className="rounded-squircle text-xs cursor-pointer"
-              >
-                {isAr ? 'إعادة المحاولة' : 'Retry'}
-              </Button>
               <Button
                 type="button"
                 size="sm"

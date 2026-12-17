@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import { getLocalizedStaffRawName } from '@student-portal/shared';
 import React, { useMemo, useState } from 'react';
 import Image from 'next/image';
@@ -307,7 +308,16 @@ export default function StudentComplaintsPage() {
           <p className="text-muted-foreground text-sm">{tCommon('loading')}</p>
         </div>
       ) : ticketsQuery.isError ? (
-        <Card role="alert" className="p-6"><p>{getApiErrorMessage(ticketsQuery.error, isEnglish ? 'Could not load tickets' : 'تعذر تحميل التذاكر')}</p><button type="button" className="mt-3 text-primary" onClick={() => void ticketsQuery.refetch()}>{isEnglish ? 'Retry' : 'إعادة المحاولة'}</button></Card>
+        <Card><RetryState
+          compact
+          message={getApiErrorMessage(
+            ticketsQuery.error,
+            isEnglish ? 'Could not load tickets' : 'تعذر تحميل التذاكر',
+          )}
+          error={ticketsQuery.error}
+          retrying={ticketsQuery.isFetching}
+          onRetry={() => ticketsQuery.refetch()}
+        /></Card>
       ) : filteredTickets.length === 0 && !searchQuery ? (
         <Card className="text-center p-16 bg-card/45 backdrop-blur-sm border-border/70 shadow-(--shadow-glow) hover:border-primary/30 transition-all duration-300">
           <Inbox className="w-12 h-12 text-muted mx-auto mb-3" />

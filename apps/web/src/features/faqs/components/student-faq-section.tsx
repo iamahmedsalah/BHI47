@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import * as AccordionPrimitive from '@radix-ui/react-accordion';
@@ -17,7 +18,6 @@ import {
   Mail,
   MessageCircle,
   Plus,
-  RefreshCw,
   Search,
   Sparkles,
   Tag,
@@ -307,26 +307,17 @@ export function StudentFaqSection({
 
       {/* Error State */}
       {faqsQuery.isError && (
-        <Card
-          role="alert"
-          className="rounded-2xl border-danger/30 bg-danger/5 p-6 text-center space-y-3"
-        >
-          <p className="text-sm font-medium text-foreground">
-            {ar
+        <Card><RetryState
+          compact
+          message={
+            ar
               ? 'تعذر تحميل الأسئلة الشائعة حالياً. يرجى المحاولة مرة أخرى.'
-              : 'Could not load frequently asked questions right now. Please try again.'}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void faqsQuery.refetch()}
-            className="rounded-squircle gap-1.5"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            {ar ? 'إعادة المحاولة' : 'Retry'}
-          </Button>
-        </Card>
+              : 'Could not load frequently asked questions right now. Please try again.'
+          }
+          error={faqsQuery.error}
+          retrying={faqsQuery.isFetching}
+          onRetry={() => faqsQuery.refetch()}
+        /></Card>
       )}
 
       {/* Empty State */}

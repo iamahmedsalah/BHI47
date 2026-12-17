@@ -101,7 +101,22 @@ function fixture() {
   };
 }
 describe('Control XLSX reports', () => {
-  it('uses strict exam thresholds and present + banned denominator with flat fills', async () => {
+  it('retains approved withdrawals only in the course report, outside its statistics', async () => {
+    const ctx = fixture();
+    Object.assign(ctx.rows[0], { withdrawal: 'approved', notRegistered: true });
+    const book = new ExcelJS.Workbook();
+    await book.xlsx.load(
+      await ctx.service.export(ctx.user, 'sheet', {
+        type: 'course',
+        academicYear: '2026-2027',
+        semester: 'first',
+      }),
+    );
+    expect(book.worksheets[0].getRow(2).values).toContain('منسحب');
+    expect(book.worksheets[1].getRow(5).getCell(2).value).toBe(0);
+  });
+
+  it('uses inclusive exam thresholds and present + banned denominator with flat fills', async () => {
     const ctx = fixture();
     const original = ctx.rows[0];
     ctx.rows.splice(
@@ -139,9 +154,9 @@ describe('Control XLSX reports', () => {
         rates.push(row.getCell(2));
     });
     expect(rates).toHaveLength(2);
-    // 2 passed out of (3 present + 1 banned = 4 eligible) = 0.5; absent & null excluded
+    // Both boundary marks count. Absent and blank rows are excluded.
     for (const cell of rates) {
-      expect(cell.value).toBe(0.5);
+      expect(cell.value).toBe(0.75);
       expect(cell.numFmt).toBe('0.00%');
       expect(cell.fill).toEqual({
         type: 'pattern',

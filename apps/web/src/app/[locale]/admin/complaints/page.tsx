@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { Suspense, useMemo, useState } from 'react';
 import Image from 'next/image';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -588,11 +589,13 @@ function AdminComplaintsContent() {
     <div className="space-y-6 p-2 md:p-6 animate-fade-in" dir={isAr ? "rtl" : "ltr"}>
       {openingTicket && <div role="status" className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />{detailsText('loading')}</div>}
       {detailId && !selectedTicketOverride && detailQuery.isError && (
-        <div role="alert" className="flex items-center gap-2 text-sm">
-          {detailsText(isQueryTimeout(detailQuery.error) ? 'timeout' : 'failed')}
-          <Button variant="outline" onClick={() => void detailQuery.refetch()}>{detailsText('retry')}</Button>
-          <Button variant="ghost" onClick={() => setSelectedTicket(null)}>{detailsText('cancel')}</Button>
-        </div>
+        <div className="flex flex-col items-center"><RetryState
+          compact
+          message={detailsText(isQueryTimeout(detailQuery.error) ? 'timeout' : 'failed')}
+          error={detailQuery.error}
+          retrying={detailQuery.isFetching}
+          onRetry={() => detailQuery.refetch()}
+        /><Button variant="ghost" onClick={() => setSelectedTicket(null)}>{detailsText('cancel')}</Button></div>
       )}
       <PageTitleBanner
         eyebrow={isAr ? 'مركز إدارة البلاغات' : 'Complaints Center'}
@@ -661,7 +664,13 @@ function AdminComplaintsContent() {
         />
       )}
 
-      {statsQuery.isError ? <div role="alert" className="text-sm"><p>{detailsText('statsFailed')}</p><Button variant="outline" onClick={() => void statsQuery.refetch()}>{detailsText('retry')}</Button></div> : <ComplaintKpiCards stats={stats} total={complaints.length} isAr={isAr} />}
+      {statsQuery.isError ? <RetryState
+        compact
+        message={detailsText('statsFailed')}
+        error={statsQuery.error}
+        retrying={statsQuery.isFetching}
+        onRetry={() => statsQuery.refetch()}
+      /> : <ComplaintKpiCards stats={stats} total={complaints.length} isAr={isAr} />}
 
       <Card className="border-border/70 bg-card/90 p-4 shadow-(--shadow-glow)">
         <div className="grid gap-3 lg:grid-cols-[1.4fr_repeat(6,minmax(0,1fr))_auto]">
@@ -991,7 +1000,22 @@ function AdminComplaintsContent() {
         </div>
       </Card>
 
-      {complaintsQuery.isError && <div role="alert" className="rounded-xl border border-destructive/40 p-4 text-sm"><p>{isQueryTimeout(complaintsQuery.error) ? detailsText('timeout') : getApiErrorMessage(complaintsQuery.error, isAr ? 'تعذر تحميل الشكاوى' : 'Could not load complaints')}</p>{complaintsQuery.data && <p>{detailsText('staleResults')}</p>}<Button variant="outline" onClick={() => void complaintsQuery.refetch()}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button></div>}
+      {complaintsQuery.isError && <RetryState
+        compact
+        message={
+          complaintsQuery.data
+            ? detailsText('staleResults')
+            : isQueryTimeout(complaintsQuery.error)
+              ? detailsText('timeout')
+              : getApiErrorMessage(
+                  complaintsQuery.error,
+                  isAr ? 'تعذر تحميل الشكاوى' : 'Could not load complaints',
+                )
+        }
+        error={complaintsQuery.error}
+        retrying={complaintsQuery.isFetching}
+        onRetry={() => complaintsQuery.refetch()}
+      />}
       <ComplaintPagination page={page} limit={limit} total={total} totalPages={complaintsQuery.data?.totalPages ?? 0} busy={complaintsQuery.isFetching} isAr={isAr} onPage={setPage} onLimit={setLimit} />
 
       <Sheet open={Boolean(selectedTicket)} onOpenChange={(open) => !open && setSelectedTicket(null)}>

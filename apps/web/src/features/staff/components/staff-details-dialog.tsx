@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from 'react';
 import { formatLoginDateTime } from '@/lib/session-presentation';
 import { getCourseStaffIds } from '@/features/courses/assignment-utils';
@@ -387,10 +388,13 @@ export function StaffDetailsDialog({
                     <span>{t('loading')}</span>
                   </div>
                 ) : coursesQuery.isError ? (
-            <div role="alert" className="rounded-xl border border-danger/30 p-4 text-sm">
-              <p>{isAr ? 'تعذر تحميل المقررات المسندة. أعد المحاولة.' : 'Could not load assigned courses. Please retry.'}</p>
-              <Button type="button" variant="outline" onClick={() => { void coursesQuery.refetch(); }}>{isAr ? 'إعادة المحاولة' : 'Retry'}</Button>
-            </div>
+            <RetryState
+              compact
+              message={isAr ? 'تعذّر تحميل المقررات المسندة' : 'Could not load assigned courses'}
+              error={coursesQuery.error}
+              retrying={coursesQuery.isFetching}
+              onRetry={() => coursesQuery.refetch()}
+            />
           ) : courses.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-border/80 p-8 text-center text-xs text-muted-foreground bg-background/30">
                     <BookOpen className="h-8 w-8 mx-auto mb-2 text-muted-foreground/60" />

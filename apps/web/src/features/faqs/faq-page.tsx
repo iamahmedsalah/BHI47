@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PERMISSIONS } from '@student-portal/shared';
@@ -837,23 +838,15 @@ function AdminFaqManagementPage({ ar }: { ar: boolean }) {
             ))}
           </div>
         ) : entriesQuery.isError ? (
-          <div role="alert" className="p-8 text-center space-y-3">
-            <p className="text-sm text-danger">
-              {getApiErrorMessage(
-                entriesQuery.error,
-                ar ? 'تعذر تحميل الأسئلة الشائعة' : 'Could not load FAQs',
-              )}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void entriesQuery.refetch()}
-              className="rounded-squircle"
-            >
-              {ar ? 'إعادة المحاولة' : 'Retry'}
-            </Button>
-          </div>
+          <RetryState
+            message={getApiErrorMessage(
+              entriesQuery.error,
+              ar ? 'تعذر تحميل الأسئلة الشائعة' : 'Could not load FAQs',
+            )}
+            error={entriesQuery.error}
+            retrying={entriesQuery.isFetching}
+            onRetry={() => entriesQuery.refetch()}
+          />
         ) : rows.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-squircle border border-primary/25 bg-primary/10 text-primary">

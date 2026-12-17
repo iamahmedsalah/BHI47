@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 import { AdminActionGroup } from "@/components/admin/action-group";
 import { AdmissionSection } from "./admission-section";
 import { getAdmissionErrorMessage } from "./admission-error";
@@ -746,15 +747,13 @@ function RequestDialog({
           <p className="text-sm text-muted-foreground">{t("loading")}</p>
         </div>
       ) : query.isError ? (
-        <div
-          role="alert"
-          className="p-4 rounded-xl border border-danger/30 bg-danger/10 text-center space-y-2"
-        >
-          <p className="text-sm text-danger font-semibold">{t("failed")}</p>
-          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
-            {t("retry")}
-          </Button>
-        </div>
+        <RetryState
+          compact
+          message={t("failed")}
+          error={query.error}
+          retrying={query.isFetching}
+          onRetry={() => query.refetch()}
+        />
       ) : (
         item && (
           <div className="space-y-6">

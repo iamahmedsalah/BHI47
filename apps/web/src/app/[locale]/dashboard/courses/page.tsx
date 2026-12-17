@@ -31,8 +31,7 @@ export default function StudentCoursesPage() {
   }
   if (!settings.data || (settings.data.syllabiVisible !== false && !profile.data)) {
     return <ErrorState description={ar ? "تعذّر تحميل بيانات المقررات." : "Could not load course information."} onRetry={() => {
-      if (!settings.data) void settings.refetch();
-      else void profile.refetch();
+      return !settings.data ? settings.refetch() : profile.refetch();
     }} />;
   }
   if (settings.data.syllabiVisible === false) {

@@ -819,13 +819,14 @@ export interface AttemptPreview {
     name: string;
     nameAr?: string;
     alreadyCarried?: boolean;
+    hasTargetMarks?: boolean;
     source: AttemptView;
   }>;
 }
-export async function getControlAttempts(sheetId: string, page = 1) {
+export async function getControlAttempts(sheetId: string, page = 1, icSourceSheetId?: string) {
   const response = await api.get<AttemptPreview>(
     `/admin/control/sheets/${sheetId}/attempts`,
-    { params: { page } },
+    { params: { page, icSourceSheetId } },
   );
   return response.data;
 }

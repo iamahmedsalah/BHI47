@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
@@ -46,17 +47,13 @@ export function CodeHistoryDialog({
         {query.isLoading ? (
           <p>{t("loading")}</p>
         ) : query.isError ? (
-          <div role="alert">
-            <p>{t("errors.load")}</p>
-            <Button
-              variant="outline"
-              onClick={() => {
-                void query.refetch();
-              }}
-            >
-              {t("retry")}
-            </Button>
-          </div>
+          <RetryState
+            compact
+            message={t("errors.load")}
+            error={query.error}
+            retrying={query.isFetching}
+            onRetry={() => query.refetch()}
+          />
         ) : (
           <>
             {!query.data?.items.length && (

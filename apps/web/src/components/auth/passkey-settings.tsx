@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/auth-provider";
@@ -51,12 +52,13 @@ export function PasskeySettings() {
       </p>
       {settings.isPending && <p role="status">{t("loading")}</p>}
       {settings.isError && (
-        <div role="alert" className="space-y-2">
-          <p>{t("error")}</p>
-          <Button variant="outline" onClick={() => void settings.refetch()}>
-            {t("retry")}
-          </Button>
-        </div>
+        <RetryState
+          compact
+          message={t("error")}
+          error={settings.error}
+          retrying={settings.isFetching}
+          onRetry={() => settings.refetch()}
+        />
       )}
       {currentSettings && (
         <>

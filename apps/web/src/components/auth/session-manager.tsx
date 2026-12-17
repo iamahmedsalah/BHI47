@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -206,19 +207,13 @@ export function SessionManager() {
           </div>
         )}
         {query.isError && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-4 text-sm text-destructive"
-          >
-            <span>{t("loadFailed")}</span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void query.refetch()}
-            >
-              {t("retry")}
-            </Button>
-          </div>
+          <RetryState
+            compact
+            message={t("loadFailed")}
+            error={query.error}
+            retrying={query.isFetching}
+            onRetry={() => query.refetch()}
+          />
         )}
         {query.data?.length === 0 && (
           <p className="py-8 text-center text-sm text-muted-foreground">

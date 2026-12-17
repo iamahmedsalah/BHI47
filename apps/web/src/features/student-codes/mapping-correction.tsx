@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -78,10 +79,13 @@ export function MappingCorrection({
         {preview.isLoading ? (
           <p>{t("loading")}</p>
         ) : preview.isError ? (
-          <div role="alert">
-            <p>{getAdmissionErrorMessage(preview.error, t)}</p>
-            <Button type="button" onClick={() => preview.refetch()}>{t("retry")}</Button>
-          </div>
+          <RetryState
+            compact
+            message={getAdmissionErrorMessage(preview.error, t)}
+            error={preview.error}
+            retrying={preview.isFetching}
+            onRetry={() => preview.refetch()}
+          />
         ) : (
           <form
             className="space-y-4"

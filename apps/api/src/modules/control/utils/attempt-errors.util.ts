@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
     'Comparison changed; refresh and review again / تغيرت المقارنة؛ حدّث المعاينة وراجعها من جديد',
   HISTORICAL_ATTEMPT_INCOMPLETE:
     'Complete or classify previous exam components before comparing / استكمل أو صنّف مكونات النتيجة القديمة قبل المقارنة؛ لا نعتبر درجة النهائي وحدها مجموع المقرر',
+  IC_INVALID_TARGET:
+    'Select a later final sheet for the same course / اختر كشف النهائي لنفس المقرر في فصل لاحق',
   IC_FINAL_ONLY:
     'IC continuation is available on the final sheet / استكمال IC متاح من شيت النهائي',
   IC_SOURCE_CHANGED:

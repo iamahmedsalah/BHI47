@@ -67,6 +67,6 @@ import {
     OfficialScaleRegradeService,
     ControlAccessService,
   ],
-  exports: [GradesService],
+  exports: [GradesService, ControlAccessService],
 })
 export class GradesModule {}

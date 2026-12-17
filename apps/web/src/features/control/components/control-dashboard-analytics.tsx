@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 
 import { useId, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -196,17 +197,13 @@ export function ControlDashboardAnalytics() {
           {t("loading")}
         </p>
       )}
-      {query.isError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-danger/30 p-4 text-sm"
-        >
-          <p>{t("error")}</p>
-          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
-            {t("retry")}
-          </Button>
-        </div>
-      )}
+      {query.isError && <RetryState
+        compact
+        error={query.error}
+        message={t("error")}
+        retrying={query.isFetching}
+        onRetry={() => query.refetch()}
+      />}
       {query.isSuccess && (
         <ControlDashboardResults
           key={`${academicYear}/${semester}/${band}`}

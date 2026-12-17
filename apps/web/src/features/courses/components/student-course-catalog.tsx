@@ -158,7 +158,7 @@ export function StudentCourseCatalog({
         ) : query.isError ? (
           <ErrorState
             description={ar ? "تعذّر تحميل المقررات." : "Could not load courses."}
-            onRetry={() => void query.refetch()}
+            onRetry={() => query.refetch()}
           />
         ) : courses.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border/70 bg-secondary/20 px-4 py-7 text-center flex flex-col items-center justify-center gap-2">

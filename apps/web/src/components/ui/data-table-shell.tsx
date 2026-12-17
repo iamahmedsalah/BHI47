@@ -2,8 +2,9 @@
 
 import React from 'react';
 import { useTranslations } from 'next-intl';
-import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Inbox, Loader2 } from 'lucide-react';
-import { getApiErrorDetails } from '@/lib/api';
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Inbox, Loader2 } from 'lucide-react';
+import { RetryState } from './retry-state';
+import { queryErrorStatus } from '@/lib/query-retry-policy';
 import { cn } from '@/lib/cn';
 import { GlassCard } from '@/components/ui/glass-card';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -48,46 +49,13 @@ export function TableEmpty({ message, icon }: EmptyPlaceholderProps) {
 interface ErrorPlaceholderProps {
   message?: string;
   error?: unknown;
-  onRetry?: () => void;
+  onRetry?: () => unknown;
+  retrying?: boolean;
   retryLabel?: string;
 }
 
-export function TableError({
-  message,
-  error,
-  onRetry,
-  retryLabel,
-}: ErrorPlaceholderProps) {
-  const details = error ? getApiErrorDetails(error, message) : null;
-  const displayMsg = message ?? details?.message ?? 'Unable to load data.';
-  const displayCode = details?.code;
-  const displayReason = details?.reason;
-
-  return (
-    <div className="flex min-h-60 flex-col items-center justify-center gap-4 p-8 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-squircle border border-danger/30 bg-danger/10 text-danger">
-        <AlertCircle className="h-5 w-5" />
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-semibold text-foreground">{displayMsg}</p>
-        {(displayCode || displayReason) && (
-          <div className="mt-2 rounded-squircle border border-danger/25 bg-danger/5 px-3 py-2 text-start font-mono text-xs text-danger">
-            {displayCode && <p>Code: {displayCode}</p>}
-            {displayReason && <p>Reason: {displayReason}</p>}
-          </div>
-        )}
-      </div>
-      {onRetry && (
-        <button
-          type="button"
-          onClick={onRetry}
-          className="rounded-squircle border border-danger/30 px-4 py-2 text-xs font-semibold text-danger transition-all hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/50 cursor-pointer"
-        >
-          {retryLabel ?? 'Retry'}
-        </button>
-      )}
-    </div>
-  );
+export function TableError(props: ErrorPlaceholderProps) {
+  return <RetryState {...props} />;
 }
 
 export interface ColumnDef<T> {
@@ -121,7 +89,8 @@ interface DataTableShellProps<T> {
   errorMessage?: string;
   emptyMessage?: string;
   loadingMessage?: string;
-  onRetry?: () => void;
+  onRetry?: () => unknown;
+  retrying?: boolean;
   retryLabel?: string;
   className?: string;
   enableSelection?: boolean;
@@ -157,6 +126,7 @@ export function DataTableShell<T>({
   emptyMessage,
   loadingMessage,
   onRetry,
+  retrying,
   retryLabel,
   className,
   enableSelection = false,
@@ -199,9 +169,19 @@ export function DataTableShell<T>({
     );
   };
 
+  const status = queryErrorStatus(error);
+  const keepRows = isError && data.length > 0 && (status === undefined || status >= 500 || status === 429);
   return (
     <GlassCard className={cn('min-w-0 max-w-full p-0', className)}>
-      {enableSelection && selectedKeys.length > 0 && bulkActions.length > 0 && (
+      {keepRows && <RetryState
+        compact
+        error={error}
+        message={errorMessage}
+        onRetry={onRetry}
+        retrying={retrying}
+        retryLabel={retryLabel}
+      />}
+      {!isError && enableSelection && selectedKeys.length > 0 && bulkActions.length > 0 && (
         <div className="flex flex-col gap-2 border-b border-border/70 bg-primary/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-xs font-semibold text-foreground">
             {t('selected', { count: selectedKeys.length })}
@@ -235,8 +215,9 @@ export function DataTableShell<T>({
 
       {isLoading ? (
         <TableLoading message={loadingMessage} />
-      ) : isError ? (
+      ) : isError && !keepRows ? (
         <TableError
+          retrying={retrying}
           message={errorMessage}
           error={error}
           onRetry={onRetry}

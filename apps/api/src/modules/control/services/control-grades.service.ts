@@ -250,9 +250,17 @@ export class ControlGradesService {
     const numericOnly = isFacultyGradeEntry(user, sheet);
     const isPartialOpen = sheet.workflowState === 'PARTIAL_OPEN';
     const partialPhase = sheet.partialCycle?.phase;
+    // A withdrawal request never mutates marks or reopens a published sheet.
+    const approvedWithdrawal =
+      source === 'GRID' &&
+      sheet.component === 'final' &&
+      sheet.workflowState === 'APPROVED' &&
+      dto.changes.length > 0 &&
+      dto.changes.every((change) => change.withdrawalRequested === true);
     this.access.assertPermission(
       user,
-      sheet.workflowState === 'IN_REVIEW' ||
+      approvedWithdrawal ||
+        sheet.workflowState === 'IN_REVIEW' ||
         (isPartialOpen && partialPhase === 'IN_REVIEW')
         ? PERMISSIONS.CONTROL_GRADES_REVIEW_EDIT
         : PERMISSIONS.CONTROL_GRADES_ENTER,
@@ -280,9 +288,10 @@ export class ControlGradesService {
       }
     } else if (
       sheet.locked ||
-      !['DRAFT', 'RETURNED', 'IN_REVIEW'].includes(
-        sheet.workflowState ?? 'DRAFT',
-      )
+      (!approvedWithdrawal &&
+        !['DRAFT', 'RETURNED', 'IN_REVIEW'].includes(
+          sheet.workflowState ?? 'DRAFT',
+        ))
     ) {
       throw new ConflictException({
         code: 'SHEET_LOCKED',
@@ -385,28 +394,6 @@ export class ControlGradesService {
         String(registration.studentId),
         registration,
       ]),
-    );
-    const activeRelease =
-      sheet.component === 'final' &&
-      dto.changes.some((change) => change.withdrawalRequested)
-        ? await this.gradeModel.db
-            .db!.collection<{ releaseId: Types.ObjectId }>(
-              'control_release_pointers',
-            )
-            .findOne({ _id: sheet._id, active: true }, { session })
-        : null;
-    const published = activeRelease
-      ? await this.gradeModel.db
-          .db!.collection<{ marks: Array<{ studentId: Types.ObjectId }> }>(
-            'control_releases',
-          )
-          .findOne(
-            { _id: activeRelease.releaseId },
-            { session, projection: { 'marks.studentId': 1 } },
-          )
-      : null;
-    const publishedStudents = new Set(
-      published?.marks.map((mark) => String(mark.studentId)),
     );
     let requestedWithdrawal = false;
     const partialAllowedSet = isPartialOpen
@@ -568,8 +555,6 @@ export class ControlGradesService {
           !student ||
           !rosterIds.has(change.studentId) ||
           pending ||
-          existing?.isPublished ||
-          publishedStudents.has(change.studentId) ||
           (existing?.rev ?? 0) !== change.expectedRev
         ) {
           results.push({

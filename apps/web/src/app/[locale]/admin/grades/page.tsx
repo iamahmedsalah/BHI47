@@ -686,7 +686,7 @@ function GradesPageContent() {
                 ? "لا توجد درجات مطابقة للفلاتر."
                 : "No grades match the selected filters."
             }
-            onRetry={() => void gradesQuery.refetch()}
+            onRetry={() => gradesQuery.refetch()}
             retryLabel={tCommon("retry")}
           />
 

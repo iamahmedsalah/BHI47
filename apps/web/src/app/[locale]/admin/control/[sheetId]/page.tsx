@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -169,19 +170,11 @@ function ControlSheetEditorContent() {
     errorStatus === 404
   ) {
     return (
-      <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center space-y-3">
-        <div className="text-sm font-bold text-rose-300">
-          {getApiErrorMessage(sheetErrObj)}
-        </div>
-        <Button
-          type="button"
-          variant="outline"
-          className="rounded-squircle"
-          onClick={() => void refetchSheet()}
-        >
-          {isAr ? "إعادة المحاولة" : "Retry"}
-        </Button>
-      </div>
+      <RetryState
+        message={getApiErrorMessage(sheetErrObj)}
+        error={sheetErrObj}
+        onRetry={() => refetchSheet()}
+      />
     );
   }
 

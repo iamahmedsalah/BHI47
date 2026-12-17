@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 
 import React, { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -198,12 +199,7 @@ export function ControlAuditDrawer({
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
             </div>
           ) : isError ? (
-            <div role="alert">
-              <p>{getApiErrorMessage(error)}</p>
-              <Button variant="outline" onClick={() => void refetch()}>
-                {t("retry")}
-              </Button>
-            </div>
+            <RetryState compact error={error} message={getApiErrorMessage(error)} onRetry={()=>refetch()} />
           ) : !data?.items?.length ? (
             <div className="rounded-xl border border-border/60 bg-surface/30 p-6 text-center text-xs text-muted-foreground">
               {isAr

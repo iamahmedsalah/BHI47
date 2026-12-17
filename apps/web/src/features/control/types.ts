@@ -179,6 +179,7 @@ export interface ControlSheetDetails {
     passThreshold?: number;
   };
   capabilities: {
+    canCarryIc?: boolean;
     canPreviewCoursework?: boolean;
     canApplyCoursework?: boolean;
     canGrace?: boolean;

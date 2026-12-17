@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -41,14 +42,18 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { HelpNote } from "@/components/ui/help-note";
 import { getApiErrorMessage } from "@/lib/api";
 import {
-  carryIcGrades,
+  type AttemptPreview,
   undoIcCarry,
   getControlAttempts,
   type AttemptComparison,
   type AttemptView,
 } from "../api";
 
+import { IcTransferDialog } from "./control-ic-transfer-dialog";
+import type { ControlSheetDetails } from "../types";
+
 export function ControlAttemptDialog({
+  detail,
   sheetId,
   locale,
   approval,
@@ -57,6 +62,7 @@ export function ControlAttemptDialog({
   onApproved,
   onCarried,
 }: {
+  detail: ControlSheetDetails;
   sheetId: string;
   locale: string;
   approval: boolean;
@@ -70,6 +76,7 @@ export function ControlAttemptDialog({
 }) {
   const t = useTranslations("controlAttempts"),
     ar = locale === "ar";
+  const [transfer, setTransfer] = useState<AttemptPreview["icSources"][number]>();
   const [undo, setUndo] = useState<{
     studentId: string;
     fingerprint: string;
@@ -257,10 +264,13 @@ export function ControlAttemptDialog({
             {t("loading")}
           </p>
         ) : preview.isError ? (
-          <div role="alert">
-            {getApiErrorMessage(preview.error)}
-            <Button onClick={() => void preview.refetch()}>{t("retry")}</Button>
-          </div>
+          <RetryState
+            compact
+            error={preview.error}
+            message={getApiErrorMessage(preview.error)}
+            retrying={preview.isFetching}
+            onRetry={() => preview.refetch()}
+          />
         ) : (
           preview.data && (
             <>
@@ -371,30 +381,10 @@ export function ControlAttemptDialog({
                                     !canCarry ||
                                     busy ||
                                     changed ||
+                                    row.hasTargetMarks ||
                                     row.alreadyCarried
                                   }
-                                  onSelect={async () => {
-                                    setBusy(true);
-                                    try {
-                                      await carryIcGrades(
-                                        sheetId,
-                                        row.source.marks.find(
-                                          (mark) => mark.component === "final",
-                                        )!.id,
-                                        row.source.fingerprint,
-                                      );
-                                      toast.success(t("carried"));
-                                      await onCarried();
-                                      const result = await preview.refetch();
-                                      setKeep({});
-                                      if (result.data)
-                                        setObservedDigest(result.data.digest);
-                                    } catch (error) {
-                                      toast.error(getApiErrorMessage(error));
-                                    } finally {
-                                      setBusy(false);
-                                    }
-                                  }}
+                                  onSelect={() => setTransfer(row)}
                                 >
                                   <ArrowDownToLine className="size-4" aria-hidden="true" />
                                   {t(
@@ -511,6 +501,19 @@ export function ControlAttemptDialog({
               )}
             </>
           )
+        )}
+        {transfer && (
+          <IcTransferDialog
+            key={transfer.studentId}
+            detail={detail}
+            initialRow={transfer}
+            locale={locale}
+            onClose={() => setTransfer(undefined)}
+            onCarried={async () => {
+              await onCarried();
+              await refreshComparison();
+            }}
+          />
         )}
         <ConfirmDialog
           dir={ar ? "rtl" : "ltr"}

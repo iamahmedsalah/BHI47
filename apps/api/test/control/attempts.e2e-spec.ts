@@ -96,7 +96,7 @@ describe('Whole attempts and final-only IC persistence', () => {
     store = new ControlAttemptStore(db);
     releases = new ControlReleaseStore(db);
     await releases.prepare();
-  }, 120000);
+  }, Number(process.env.CONTROL_TEST_FIXTURE_TIMEOUT_MS) || 120000);
   afterAll(async () => {
     if (db) {
       if (
@@ -112,7 +112,7 @@ describe('Whole attempts and final-only IC persistence', () => {
   async function fixture(
     finalStatus: 'present' | 'incomplete',
     scores: [number, number, number],
-    semester: 'first' | 'summer' = 'summer',
+    semester: 'first' | 'second' | 'summer' = 'summer',
   ) {
     const studentId = new Types.ObjectId(),
       courseId = new Types.ObjectId();
@@ -175,15 +175,30 @@ describe('Whole attempts and final-only IC persistence', () => {
       },
     };
   }
-  it.each(['first', 'summer'] as const)(
+  it.each(['first', 'second', 'summer'] as const)(
     'copies IC contributions into %s, retries safely, and undoes the copies',
     async (semester) => {
       const f = await fixture('incomplete', [17, 25, 0], semester);
       const sourceBefore = await grades
         .find({ courseId: f.courseId, academicYear: '2097-2098' })
         .lean();
-      const preview = await service.preview(actor, f.target.sheet.id, 1);
+      const origin = await sheets.openSheet(actor, {
+        courseId: String(f.courseId),
+        academicYear: '2097-2098',
+        semester: 'first',
+        component: 'final',
+      });
+      await expect(
+        service.preview(actor, f.target.sheet.id, 1, f.target.sheet.id),
+      ).rejects.toMatchObject({ response: { code: 'IC_INVALID_TARGET' } });
+      const preview = await service.preview(
+        actor,
+        f.target.sheet.id,
+        1,
+        origin.sheet.id,
+      );
       expect(preview.icSources).toHaveLength(1);
+      expect(preview.icSources[0].hasTargetMarks).toBe(false);
       const source = preview.icSources[0].source;
       const finalId = source.marks.find((m) => m.component === 'final')!.id;
       await grades.collection.insertOne({
@@ -223,9 +238,12 @@ describe('Whole attempts and final-only IC persistence', () => {
           .find({ courseId: f.courseId, academicYear: '2097-2098' })
           .lean(),
       ).toEqual(sourceBefore);
-      expect(
-        (await service.preview(actor, f.target.sheet.id, 1)).carriedTotal,
-      ).toBe(1);
+      const after = await service.preview(actor, f.target.sheet.id, 1);
+      expect(after.carriedTotal).toBe(1);
+      expect(after.icSources[0]).toMatchObject({
+        alreadyCarried: true,
+        hasTargetMarks: true,
+      });
       await service.undoCarry(
         actor,
         f.target.sheet.id,
@@ -279,39 +297,42 @@ describe('Whole attempts and final-only IC persistence', () => {
       service.carry(actor, other.sheet.id, finalId, changed.fingerprint),
     ).rejects.toMatchObject({ response: { code: 'IC_FINAL_ONLY' } });
   });
-  it('rolls back both copies when a contributing sheet is locked', async () => {
-    const f = await fixture('incomplete', [17, 25, 0]);
-    for (const component of ['coursework', 'midterm'] as const) {
-      await sheets.openSheet(actor, {
-        courseId: String(f.courseId),
-        academicYear: f.scope.academicYear,
-        semester: 'summer',
-        component,
-      });
-    }
-    await db
-      .model('ControlSheet')
-      .updateOne(
-        { ...f.scope, component: 'midterm' },
-        { $set: { locked: true } },
-      );
-    const source = (await service.preview(actor, f.target.sheet.id, 1))
-      .icSources[0].source;
-    await expect(
-      service.carry(
-        actor,
-        f.target.sheet.id,
-        source.marks.find((m) => m.component === 'final')!.id,
-        source.fingerprint,
-      ),
-    ).rejects.toMatchObject({ response: { code: 'SHEET_LOCKED' } });
-    expect(await grades.countDocuments(f.scope)).toBe(0);
-    expect(
+  it.each(['midterm', 'final'])(
+    'rolls back both copies when the target %s sheet is locked',
+    async (componentToLock) => {
+      const f = await fixture('incomplete', [17, 25, 0]);
+      for (const component of ['coursework', 'midterm'] as const) {
+        await sheets.openSheet(actor, {
+          courseId: String(f.courseId),
+          academicYear: f.scope.academicYear,
+          semester: 'summer',
+          component,
+        });
+      }
       await db
-        .model('GradeAuditLog')
-        .countDocuments({ courseId: f.courseId, action: 'CREATE' }),
-    ).toBe(0);
-  });
+        .model('ControlSheet')
+        .updateOne(
+          { ...f.scope, component: componentToLock },
+          { $set: { locked: true } },
+        );
+      const source = (await service.preview(actor, f.target.sheet.id, 1))
+        .icSources[0].source;
+      await expect(
+        service.carry(
+          actor,
+          f.target.sheet.id,
+          source.marks.find((m) => m.component === 'final')!.id,
+          source.fingerprint,
+        ),
+      ).rejects.toMatchObject({ response: { code: 'SHEET_LOCKED' } });
+      expect(await grades.countDocuments(f.scope)).toBe(0);
+      expect(
+        await db
+          .model('GradeAuditLog')
+          .countDocuments({ courseId: f.courseId, action: 'CREATE' }),
+      ).toBe(0);
+    },
+  );
   it('can retain a higher attempt by reviewer choice, then activate it after a fresh approval', async () => {
     const f = await fixture('present', [20, 10, 40]);
     await grades.collection.insertMany(

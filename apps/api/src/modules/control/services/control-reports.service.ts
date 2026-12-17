@@ -127,11 +127,16 @@ export class ControlReportsService {
     const showExamStates = !isFacultyGradeEntry(user, detail.sheet);
     const book = new ExcelJS.Workbook();
     if (query.type === 'course') {
-      const { rows } = await this.workbook.workbook(user, sheetId, 'export');
-      if (rows.length > 10000)
+      const { rows: reportRows } = await this.workbook.workbook(
+        user,
+        sheetId,
+        'report',
+      );
+      const rows = reportRows.filter((row) => row.withdrawal !== 'approved');
+      if (reportRows.length > 10000)
         throw new BadRequestException('Maximum 10000 students per report');
       const profiles = await this.profiles
-        .find({ userId: { $in: rows.map((row) => row.studentId) } })
+        .find({ userId: { $in: reportRows.map((row) => row.studentId) } })
         .select('userId tuitionFeesStatus isBlocked')
         .lean();
       const byId = new Map(profiles.map((row) => [String(row.userId), row]));
@@ -158,7 +163,7 @@ export class ControlReportsService {
         ['absent', 'banned'].includes(entry?.status ?? '')
           ? 0
           : (entry?.score ?? '');
-      for (const row of rows) {
+      for (const row of reportRows) {
         const profile = byId.get(row.studentId);
         page.addRow([
           row.studentCode,
@@ -175,7 +180,13 @@ export class ControlReportsService {
             ? [states[row.components.final?.status ?? ''] ?? 'لم يرصد']
             : []),
           row.result.total ?? '',
-          row.notRegistered ? 'غير مسجل' : 'مسجل',
+          row.withdrawal === 'approved'
+            ? row.withdrawalKind === 'military'
+              ? 'منسحب لأداء الخدمة العسكرية'
+              : 'منسحب'
+            : row.notRegistered
+              ? 'غير مسجل'
+              : 'مسجل',
           fees(profile?.tuitionFeesStatus),
           profile?.isBlocked ? 'محجوب' : 'غير محجوب',
         ]);
@@ -267,16 +278,16 @@ export class ControlReportsService {
             return (
               mark?.status === 'present' &&
               mark.score != null &&
-              mark.score > threshold
+              mark.score >= threshold
             );
           }).length;
           analysis.addRow([`${label} - إجمالي الحاضرين والمحرومين`, eligible]);
           analysis.addRow([
-            `${label} - عدد الطلاب بدرجة أكبر من ${threshold}`,
+            `${label} - عدد الطلاب بدرجة أكبر من أو تساوي ${threshold}`,
             passed,
           ]);
           const percentage = analysis.addRow([
-            `${label} - نسبة النجاح (أكبر من ${threshold} ÷ الحاضرين والمحرومين)`,
+            `${label} - نسبة النجاح (أكبر من أو تساوي ${threshold} ÷ الحاضرين والمحرومين)`,
             eligible ? passed / eligible : 0,
           ]);
           percentage.getCell(2).numFmt = '0.00%';

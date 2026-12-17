@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import { curriculumDepartmentLabel } from "@student-portal/shared";
 
 import React, { useState, useMemo } from 'react';
@@ -275,19 +276,15 @@ export function CourseEnrolledStudentsDialog({
               </p>
             </div>
           ) : isError ? (
-            <div className="flex flex-col items-center justify-center h-56 gap-3 text-danger">
-              <p className="text-xs sm:text-sm font-semibold">
-                {getApiErrorMessage(error, isAr ? 'فشل تحميل بيانات الطلاب المسجلين' : 'Failed to load students')}
-              </p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void refetch()}
-                className="rounded-squircle text-xs"
-              >
-                {isAr ? 'إعادة المحاولة' : 'Retry'}
-              </Button>
-            </div>
+            <RetryState
+              compact
+              message={getApiErrorMessage(
+                error,
+                isAr ? 'فشل تحميل بيانات الطلاب المسجلين' : 'Failed to load students',
+              )}
+              error={error}
+              onRetry={() => refetch()}
+            />
           ) : filteredStudents.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-56 gap-2 text-muted-foreground text-center px-4">
               <Users className="h-9 w-9 text-muted-foreground/40 mb-1" />

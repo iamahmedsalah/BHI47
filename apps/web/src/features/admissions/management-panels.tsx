@@ -1,4 +1,5 @@
 "use client";
+import { RetryState } from "@/components/ui/retry-state";
 import { useHydrated } from "@/hooks/use-hydrated";
 import NextImage from "next/image";
 import { AdminActionGroup } from "@/components/admin/action-group";
@@ -506,9 +507,12 @@ function AccessForm({
         <p className="text-danger">{t("invalid")}</p>
       )}
       {periods.isError && (
-        <Button type="button" onClick={() => periods.refetch()}>
-          {t("retry")}
-        </Button>
+        <RetryState
+          compact
+          error={periods.error}
+          retrying={periods.isFetching}
+          onRetry={() => periods.refetch()}
+        />
       )}
       <Choice
         label={t("fields.method")}

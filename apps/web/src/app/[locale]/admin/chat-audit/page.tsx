@@ -177,7 +177,7 @@ function ChatAuditPageContent() {
         error={sessionsQuery.error}
         emptyMessage={t("empty")}
         loadingMessage={common("loading")}
-        onRetry={() => void sessionsQuery.refetch()}
+        onRetry={() => sessionsQuery.refetch()}
         retryLabel={common("retry")}
       />
 

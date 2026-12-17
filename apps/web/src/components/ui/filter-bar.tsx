@@ -22,6 +22,7 @@ interface FilterBarProps {
   /** Let longer feature filters wrap without shrinking their labels. */
   wrapFilters?: boolean;
   compact?: boolean;
+  feedback?: React.ReactNode;
 }
 
 export function FilterBar({
@@ -32,6 +33,7 @@ export function FilterBar({
   className,
   wrapFilters = false,
   compact = false,
+  feedback,
 }: FilterBarProps) {
   const t = useTranslations('common');
   const [localSearch, setLocalSearch] = useDebouncedSearch(search, onSearchChange);
@@ -96,6 +98,7 @@ export function FilterBar({
           </div>
         )}
       </div>
+      {feedback}
     </GlassCard>
   );
 }

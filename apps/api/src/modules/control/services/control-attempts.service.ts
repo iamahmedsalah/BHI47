@@ -1,3 +1,4 @@
+import { attemptOrder } from '../utils/attempt-comparison.util';
 import { attemptConflict } from '../utils/attempt-errors.util';
 import {
   ConflictException,
@@ -45,7 +46,12 @@ export class ControlAttemptsService {
     return (await this.store.preview(scope, session)).comparisons.length > 0;
   }
 
-  async preview(user: AuthenticatedUser, sheetId: string, page: number) {
+  async preview(
+    user: AuthenticatedUser,
+    sheetId: string,
+    page: number,
+    icSourceSheetId?: string,
+  ) {
     this.access.assertPermission(user, PERMISSIONS.CONTROL_SHEETS_VIEW);
     const capabilities = this.access.getCapabilities(user);
     if (!capabilities.canReview && !capabilities.canApproveFinal)
@@ -53,7 +59,36 @@ export class ControlAttemptsService {
         'Review permission required / \u0635\u0644\u0627\u062d\u064a\u0629 \u0645\u0631\u0627\u062c\u0639\u0629 \u0627\u0644\u062f\u0631\u062c\u0627\u062a \u0645\u0637\u0644\u0648\u0628\u0629',
       );
     const { sheet } = await this.sheets.requireSheetInScope(user, sheetId);
+    const origin = icSourceSheetId
+      ? (await this.sheets.requireSheetInScope(user, icSourceSheetId)).sheet
+      : undefined;
+    if (
+      origin &&
+      (origin.component !== 'final' ||
+        sheet.component !== 'final' ||
+        !origin.courseId.equals(sheet.courseId) ||
+        attemptOrder(origin) >= attemptOrder(sheet))
+    )
+      throw attemptConflict('IC_INVALID_TARGET');
     const preview = await this.store.preview(sheet);
+    // Filter before pagination so an outgoing transfer sees only this original exam.
+    const sources = origin
+      ? preview.icSources.filter(
+          ({ source }) =>
+            source.academicYear === origin.academicYear &&
+            source.semester === origin.semester,
+        )
+      : preview.icSources;
+    const occupied = new Set(
+      preview.currentMarks
+        .filter(
+          (mark) =>
+            mark.examType !== 'final' ||
+            mark.isPublished ||
+            mark.controlApprovedRev !== undefined,
+        )
+        .map((mark) => String(mark.studentId)),
+    );
     const carried = [
       ...new Map(
         preview.currentMarks
@@ -78,15 +113,14 @@ export class ControlAttemptsService {
       digest: preview.digest,
       total: preview.comparisons.length,
       comparisons: preview.comparisons.slice((page - 1) * 50, page * 50),
-      icSources: preview.icSources
-        .slice((page - 1) * 50, page * 50)
-        .map((row) => ({
-          ...row,
-          alreadyCarried: carriedKeys.has(
-            `${row.studentId}|${row.source.fingerprint}`,
-          ),
-        })),
-      icTotal: preview.icSources.length,
+      icSources: sources.slice((page - 1) * 50, page * 50).map((row) => ({
+        ...row,
+        hasTargetMarks: occupied.has(row.studentId),
+        alreadyCarried: carriedKeys.has(
+          `${row.studentId}|${row.source.fingerprint}`,
+        ),
+      })),
+      icTotal: sources.length,
       page,
       limit: 50,
     };
@@ -208,6 +242,12 @@ export class ControlAttemptsService {
     );
     if (!source || source.source.fingerprint !== fingerprint)
       throw attemptConflict('IC_SOURCE_CHANGED');
+    if (
+      !['coursework', 'midterm'].every((component) =>
+        source.source.marks.some((mark) => mark.component === component),
+      )
+    )
+      throw attemptConflict('HISTORICAL_ATTEMPT_INCOMPLETE');
     const scheme = await this.schemes.getScheme(
       String(sheet.courseId),
       sheet.academicYear,
@@ -284,6 +324,22 @@ export class ControlAttemptsService {
           )
         )
           throw attemptConflict('IC_TARGET_ALREADY_ENTERED');
+        // Serialize against a lock or a workflow change on the destination final.
+        const writable = await this.grades.db
+          .collection(
+            this.grades.db.models.ControlSheet?.collection.name ??
+              'control_sheets',
+          )
+          .updateOne(
+            {
+              _id: sheet._id,
+              locked: { $ne: true },
+              workflowState: { $in: ['DRAFT', 'RETURNED'] },
+            },
+            { $inc: { revision: 1 } },
+            { session },
+          );
+        if (!writable.matchedCount) throw attemptConflict('SHEET_LOCKED');
         for (const target of targets) {
           const targetSheet = await this.grades.db
             .collection(

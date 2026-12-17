@@ -452,10 +452,10 @@ export class ControlGraceService {
         presentCount += 1;
         const beforeScore = mark.grade;
         const afterScore = changeAfterByStudent.get(sid) ?? beforeScore;
-        if (typeof beforeScore === 'number' && beforeScore > passThreshold) {
+        if (typeof beforeScore === 'number' && beforeScore >= passThreshold) {
           passedBefore += 1;
         }
-        if (typeof afterScore === 'number' && afterScore > passThreshold) {
+        if (typeof afterScore === 'number' && afterScore >= passThreshold) {
           passedAfter += 1;
         }
       } else if (mark.status === 'banned') {

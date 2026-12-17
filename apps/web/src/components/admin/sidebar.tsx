@@ -120,7 +120,12 @@ export default function AdminSidebar() {
     },
     {
       key: "control",
-      href: `/${locale}/admin/control`,
+      href:
+        user?.role === "staff" &&
+        user.permissions?.includes(PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE) &&
+        !user.permissions.includes(PERMISSIONS.CONTROL_SHEETS_VIEW)
+          ? `/${locale}/admin/control/withdrawals`
+          : `/${locale}/admin/control`,
       icon: <FileSpreadsheet className="h-5 w-5" />,
       permission: PERMISSIONS.CONTROL_ACCESS,
     },

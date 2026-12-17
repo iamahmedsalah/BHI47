@@ -1,3 +1,4 @@
+import { ControlAccessService } from '../control/services/control-access.service';
 import 'reflect-metadata';
 import { jest } from '@jest/globals';
 import {
@@ -89,6 +90,8 @@ function fixture() {
     enrollment as never,
     cache as never,
     rules as never,
+    new ControlAccessService({} as never, {} as never),
+    {} as never,
   );
   const input = async () => ({
     ...term,
@@ -228,6 +231,30 @@ describe('Administrative enrollment batches', () => {
 });
 
 describe('Individual administrative student enrollment', () => {
+  it('separates withdrawal approval from enrollment administration', async () => {
+    const f = fixture();
+    await expect(f.service.listWithdrawals(f.actor, {})).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(
+      f.service.decideWithdrawal(f.actor, String(f.studentId), 'request', {
+        ...f.term,
+        expectedVersion: '',
+        markVersion: '',
+        decision: 'approve',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    for (const handler of [
+      StudentEnrollmentController.prototype.listWithdrawals,
+      StudentEnrollmentController.prototype.decideWithdrawal,
+    ]) {
+      expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
+        PERMISSIONS.CONTROL_ACCESS,
+        PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,
+      ]);
+    }
+  });
+
   it('protects all routes with the new permission and admin/staff roles', () => {
     expect(
       Reflect.getMetadata(PERMISSIONS_KEY, StudentEnrollmentController),

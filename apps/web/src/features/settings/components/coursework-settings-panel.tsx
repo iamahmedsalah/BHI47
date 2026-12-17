@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Calculator } from "lucide-react";
@@ -68,19 +69,13 @@ export function CourseworkSettingsPanel() {
       </div>
       {query.isPending && <Skeleton className="h-24 rounded-xl" />}
       {query.isError && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-2 text-sm text-destructive"
-        >
-          {getApiErrorMessage(query.error)}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void query.refetch()}
-          >
-            {t("retry")}
-          </Button>
-        </div>
+        <RetryState
+          compact
+          message={getApiErrorMessage(query.error)}
+          error={query.error}
+          retrying={query.isFetching}
+          onRetry={() => query.refetch()}
+        />
       )}
       {values && (
         <>

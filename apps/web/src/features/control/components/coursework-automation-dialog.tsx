@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useMemo, useState } from "react";
 import * as Select from "@radix-ui/react-select";
 import {
@@ -364,23 +365,19 @@ export function CourseworkAutomationDialog({
             </p>
           )}
           {(error || settings.error || run.error) && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/30 p-3 text-sm text-destructive"
-            >
-              {error || getApiErrorMessage(settings.error ?? run.error)}
-              {(settings.isError || run.isError) && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    void (settings.isError ? settings.refetch() : run.refetch())
-                  }
-                >
-                  {t("retry")}
-                </Button>
-              )}
-            </div>
+            <RetryState
+              compact
+              message={error || getApiErrorMessage(settings.error ?? run.error)}
+              error={settings.error ?? run.error}
+              retrying={settings.isFetching || run.isFetching}
+              onRetry={
+                settings.isError
+                  ? () => settings.refetch()
+                  : run.isError
+                    ? () => run.refetch()
+                    : undefined
+              }
+            />
           )}
           {rules?.enabled && !schemeBlocked && !id && !preview.isPending && (
             <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">

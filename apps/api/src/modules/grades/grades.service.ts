@@ -426,6 +426,7 @@ export class GradesService implements OnModuleInit {
   async syncPublishedAcademicProgress(
     studentIds: Array<string | Types.ObjectId>,
     options?: {
+      session?: ClientSession;
       dryRun?: boolean;
       maxAllowedCarriedCourses?: number;
       promoteLevels?: boolean;
@@ -437,6 +438,7 @@ export class GradesService implements OnModuleInit {
     ];
     if (uniqueIds.length === 0) return [];
 
+    const session = options?.session;
     const courses = await this.courseModel
       .find({ isActive: { $ne: false } })
       .lean();
@@ -448,37 +450,50 @@ export class GradesService implements OnModuleInit {
     );
 
     const objectIds = uniqueIds.map((id) => new Types.ObjectId(id));
-    const [allAcademics, allProfiles, legacyGrades, allUsers] =
-      await Promise.all([
-        this.studentAcademicProfileModel.find({
-          studentId: { $in: objectIds },
-        }),
-        this.studentProfileModel.find({ userId: { $in: objectIds } }),
-        this.gradeModel
-          .find({
-            studentId: { $in: objectIds },
-            isPublished: true,
-            cleared: { $ne: true },
-            status: { $ne: 'withheld' },
-            controlManaged: { $ne: true },
-            $or: [
-              { examType: 'final' },
-              {
-                historicalImport: true,
-                examType: { $in: CONTROL_RESULT_EXAM_TYPES },
-              },
-            ],
-          })
-          .lean(),
-        this.userModel
-          .find({ _id: { $in: objectIds } })
-          .select('name studentCode')
-          .lean(),
-      ]);
+    const academicsQuery = this.studentAcademicProfileModel.find({
+      studentId: { $in: objectIds },
+    });
+    const profilesQuery = this.studentProfileModel.find({
+      userId: { $in: objectIds },
+    });
+    const legacyQuery = this.gradeModel
+      .find({
+        studentId: { $in: objectIds },
+        isPublished: true,
+        cleared: { $ne: true },
+        status: { $ne: 'withheld' },
+        controlManaged: { $ne: true },
+        $or: [
+          { examType: 'final' },
+          {
+            historicalImport: true,
+            examType: { $in: CONTROL_RESULT_EXAM_TYPES },
+          },
+        ],
+      })
+      .lean();
+    const usersQuery = this.userModel
+      .find({ _id: { $in: objectIds } })
+      .select('name studentCode')
+      .lean();
+    // MongoDB transactions require sequential operations on their session.
+    const [allAcademics, allProfiles, legacyGrades, allUsers] = session
+      ? ([
+          await academicsQuery.session(session),
+          await profilesQuery.session(session),
+          await legacyQuery.session(session),
+          await usersQuery.session(session),
+        ] as const)
+      : await Promise.all([
+          academicsQuery,
+          profilesQuery,
+          legacyQuery,
+          usersQuery,
+        ]);
 
     const baselines = await this.gradeModel.db
       .collection('control_academic_baselines')
-      .find({ _id: { $in: objectIds } })
+      .find({ _id: { $in: objectIds } }, { session })
       .toArray();
     const baselineById = new Map(baselines.map((b) => [String(b._id), b]));
     const allGrades: Array<
@@ -490,7 +505,7 @@ export class GradesService implements OnModuleInit {
     for (const studentId of objectIds) {
       const released = await this.controlReleases.studentMarks(
         studentId,
-        undefined,
+        session,
         options?.previewReleases,
       );
       for (const mark of released)
@@ -502,11 +517,14 @@ export class GradesService implements OnModuleInit {
             maxGrade: mark.officialResult.totalMax,
             officialResult: mark.officialResult,
             retakePolicy: (
-              await this.controlReleases.policy({
-                courseId: mark.courseId,
-                academicYear: mark.academicYear,
-                semester: mark.semester,
-              })
+              await this.controlReleases.policy(
+                {
+                  courseId: mark.courseId,
+                  academicYear: mark.academicYear,
+                  semester: mark.semester,
+                },
+                session,
+              )
             ).rules.retake,
           });
         }
@@ -630,7 +648,8 @@ export class GradesService implements OnModuleInit {
           if (finalGpa !== undefined && finalGpa !== null) {
             academic.gpa = finalGpa;
           }
-          academic.academicLevel = promotedLevel;
+          if (!session || options?.promoteLevels !== false)
+            academic.academicLevel = promotedLevel;
           if (wasPromoted) academic.semester = 'first';
           else if (options?.promoteLevels !== false && baseline?.semester)
             academic.semester = baseline.semester;
@@ -642,8 +661,9 @@ export class GradesService implements OnModuleInit {
         if (studentProfile) {
           let shouldSaveProfile = false;
           if (
-            studentProfile.level !== promotedLevel ||
-            (wasPromoted && studentProfile.semester !== 'first')
+            (!session || options?.promoteLevels !== false) &&
+            (studentProfile.level !== promotedLevel ||
+              (wasPromoted && studentProfile.semester !== 'first'))
           ) {
             studentProfile.level = promotedLevel;
             if (wasPromoted) studentProfile.semester = 'first';
@@ -700,7 +720,9 @@ export class GradesService implements OnModuleInit {
     });
 
     if (docsToSave.length > 0) {
-      await Promise.all(docsToSave.map((d) => d.save()));
+      if (session) {
+        for (const doc of docsToSave) await doc.save();
+      } else await Promise.all(docsToSave.map((d) => d.save()));
     }
 
     return results.filter((result) => result !== null);
@@ -2745,21 +2767,19 @@ export class GradesService implements OnModuleInit {
         simulateOpenWindow,
       ),
     );
-    return visible.map((grade) => ({
-      ...grade,
-      grade: grade.status === 'withdrawn' ? null : grade.grade,
-      creditHours:
-        grade.status === 'withdrawn'
-          ? 0
-          : (coursesByCode.get(grade.courseCode.toUpperCase())?.creditHours ??
-            1),
-      academicLevel:
-        coursesByCode.get(grade.courseCode.toUpperCase())?.academicLevel ??
-        coursesByCode.get(grade.courseCode.toUpperCase())?.level ??
-        '1',
-      courseNameAr: coursesByCode.get(grade.courseCode.toUpperCase())?.nameAr,
-      courseNameEn: coursesByCode.get(grade.courseCode.toUpperCase())?.nameEn,
-    }));
+    return visible
+      .filter((grade) => grade.status !== 'withdrawn')
+      .map((grade) => ({
+        ...grade,
+        creditHours:
+          coursesByCode.get(grade.courseCode.toUpperCase())?.creditHours ?? 1,
+        academicLevel:
+          coursesByCode.get(grade.courseCode.toUpperCase())?.academicLevel ??
+          coursesByCode.get(grade.courseCode.toUpperCase())?.level ??
+          '1',
+        courseNameAr: coursesByCode.get(grade.courseCode.toUpperCase())?.nameAr,
+        courseNameEn: coursesByCode.get(grade.courseCode.toUpperCase())?.nameEn,
+      }));
   }
 
   async findStudentQuizzes(studentId: string): Promise<CourseQuiz[]> {

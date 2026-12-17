@@ -33,6 +33,7 @@ function build() {
     aggregate: jest.fn((_pipeline: unknown[]) => ({
       exec: () => Promise.resolve([]),
     })),
+    updateMany: jest.fn().mockResolvedValue({}),
     exists: jest.fn().mockResolvedValue({ _id: petitionId }),
     updateOne: jest.fn().mockResolvedValue({}),
     db: { collection: jest.fn(() => receipts) },
@@ -48,6 +49,21 @@ function build() {
 }
 
 describe('Control petition notifications', () => {
+  it('marks only the signed-in requester’s scoped decisions as read', async () => {
+    const { service, petitions, receipts } = build();
+    await service.markAllRead(requester);
+    expect(petitions.updateMany).toHaveBeenCalledWith(
+      {
+        $and: [
+          expect.objectContaining({ courseId, requestedBy: userId }),
+          expect.objectContaining({ requesterSeenAt: null }),
+        ],
+      },
+      { $set: { requesterSeenAt: expect.any(Date) } },
+    );
+    expect(receipts.updateOne).not.toHaveBeenCalled();
+  });
+
   it('uses a scoped cursor query for reviewer updates without calculating inbox totals', async () => {
     const { service, petitions } = build();
     const after = `1000:${petitionId.toHexString()}`;

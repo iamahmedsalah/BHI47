@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { AcademicYearSelect } from "@/components/ui/academic-year-select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -872,23 +873,15 @@ function StaffFormDialogState({
                         <Loader2 className="h-4 w-4 animate-spin text-primary" />
                       ) : courseChoices.isError ||
                         (staff && assignments.isError) ? (
-                        <div role="alert" className="space-y-2">
-                          <p className="text-sm text-danger">
-                            {t("toasts.failed")}
-                          </p>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="rounded-squircle text-xs"
-                            onClick={() => {
-                              void courseChoices.refetch();
-                              if (staff) void assignments.refetch();
-                            }}
-                          >
-                            {t("retry")}
-                          </Button>
-                        </div>
+                        <RetryState
+                          compact
+                          message={t("toasts.failed")}
+                          error={courseChoices.error ?? assignments.error}
+                          retrying={courseChoices.isFetching || assignments.isFetching}
+                          onRetry={() =>
+                            Promise.all([courseChoices.refetch(), staff && assignments.refetch()])
+                          }
+                        />
                       ) : (
                         <div className="max-h-56 space-y-2 overflow-y-auto pe-1">
                           {visibleCourses.map((course) => {

@@ -13,7 +13,7 @@ export interface NotificationLog {
     name?: string;
     studentCode?: string;
   };
-  meta?: { sendWhatsApp?: boolean };
+  meta?: { sendWhatsApp?: boolean; deliveryChannel?: string; controlReleaseId?: string };
   sentBy?: {
     name: string;
     email: string;
@@ -65,9 +65,9 @@ export interface SendNotificationInput {
   sendWhatsApp?: boolean;
 }
 
-export async function listAdminNotifications() {
+export async function listAdminNotifications(params?: Record<string, string | number>, signal?: AbortSignal) {
   const response = await api.get<PaginatedResponse<NotificationLog>>(
-    '/admin/notifications',
+    '/admin/notifications', { params, signal },
   );
   return response.data;
 }
@@ -155,6 +155,11 @@ export function getLocalizedNotification(
   // 1. Meta takes highest priority
   let title = isAr ? item.meta?.titleAr : item.meta?.titleEn;
   let body = isAr ? item.meta?.bodyAr : item.meta?.bodyEn;
+
+  if (item.meta?.controlReleaseId) {
+    title ??= isAr ? 'تحديث النتائج' : 'Results updated';
+    body ??= isAr ? 'راجع صفحة الدرجات في موعد الإتاحة.' : 'Check Grades during the visibility window.';
+  }
 
   // 2. If title wasn't found in meta, inspect delimiter ' | '
   if (!title) {

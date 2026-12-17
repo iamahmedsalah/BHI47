@@ -22,6 +22,7 @@ export interface ControlWithdrawalRequest {
   reason?: string;
   decidedBy?: Types.ObjectId;
   decidedAt?: Date;
+  rejectionReason?: string;
   removedMarks?: Array<{
     component: string;
     score: number;

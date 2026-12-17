@@ -327,6 +327,8 @@ export class ControlFileBatchQueryDto {
 }
 
 export class AttemptPreviewQueryDto {
+  @IsOptional() @IsMongoId() icSourceSheetId?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

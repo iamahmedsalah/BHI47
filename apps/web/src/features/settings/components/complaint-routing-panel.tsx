@@ -1,5 +1,6 @@
 'use client';
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,7 +13,6 @@ import {
   CheckCircle2,
   Save,
   Loader2,
-  AlertTriangle,
   RotateCcw,
   Gauge,
   HelpCircle,
@@ -197,23 +197,16 @@ export function ComplaintRoutingPanel({ locale }: { locale: string }) {
 
   if (settingsQuery.isError) {
     return (
-      <div className="flex min-h-64 flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
-        <AlertTriangle className="h-7 w-7 text-amber-400" />
-        <p>
-          {isAr
+      <RetryState
+        message={
+          isAr
             ? 'تعذر تحميل إعدادات استقبال الشكاوى والتوزيع'
-            : 'Failed to load complaint settings'}
-        </p>
-        <Button
-          variant="outline"
-          onClick={() => {
-            void settingsQuery.refetch();
-            void assigneesQuery.refetch();
-          }}
-        >
-          {isAr ? 'إعادة المحاولة' : 'Retry'}
-        </Button>
-      </div>
+            : 'Failed to load complaint settings'
+        }
+        error={settingsQuery.error}
+        retrying={settingsQuery.isFetching || assigneesQuery.isFetching}
+        onRetry={() => Promise.all([settingsQuery.refetch(), assigneesQuery.refetch()])}
+      />
     );
   }
 

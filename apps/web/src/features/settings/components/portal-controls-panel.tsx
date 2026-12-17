@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -306,22 +307,17 @@ export function PortalControlsPanel({ locale }: PortalControlsPanelProps) {
             {isAr ? "جارٍ تحميل إعدادات البوابة…" : "Loading portal settings…"}
           </div>
         ) : portalSettingsQuery.isError ? (
-          <div
-            role="alert"
-            className="space-y-3 rounded-xl border border-danger/30 bg-danger/5 p-4"
-          >
-            <p className="text-sm">
-              {isAr
+          <RetryState
+            compact
+            message={
+              isAr
                 ? "تعذر تحميل الإعدادات. أعد المحاولة قبل إجراء تغييرات."
-                : "Could not load settings. Try again before making changes."}
-            </p>
-            <Button
-              variant="outline"
-              onClick={() => void portalSettingsQuery.refetch()}
-            >
-              {isAr ? "إعادة المحاولة" : "Try again"}
-            </Button>
-          </div>
+                : "Could not load settings. Try again before making changes."
+            }
+            error={portalSettingsQuery.error}
+            retrying={portalSettingsQuery.isFetching}
+            onRetry={() => portalSettingsQuery.refetch()}
+          />
         ) : (
           <div className="grid min-w-0 gap-4 @2xl:grid-cols-2">
             {features.map(

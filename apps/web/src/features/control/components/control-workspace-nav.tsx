@@ -1,12 +1,15 @@
 "use client";
 
+import { useAuth } from "@/providers/auth-provider";
+import { PERMISSIONS } from "@student-portal/shared";
 import Link from "next/link";
 import { AdminActionGroup } from "@/components/admin/action-group";
 import {
   Bell,
   CheckCircle2,
   ChevronRight,
-  FileCheck2,
+  FilePenLine,
+  UserRoundMinus,
   FileSpreadsheet,
   Lock,
 } from "lucide-react";
@@ -14,7 +17,7 @@ import { Button } from "@/components/ui/button";
 
 interface ControlWorkspaceNavProps {
   locale: string;
-  section: "sheets" | "petitions";
+  section: "sheets" | "petitions" | "withdrawals";
   sheetsHref?: string;
   petitionsHref?: string;
   petitionCount?: number;
@@ -33,6 +36,7 @@ export function ControlWorkspaceNav({
   onBulkLock,
   onBulkApprove,
 }: ControlWorkspaceNavProps) {
+  const { user } = useAuth();
   const isAr = locale === "ar";
   const sheetsLabel = isAr ? "كشوف الكنترول" : "Control Sheets";
   const petitionsLabel = isAr ? "طلبات التماس الدرجات" : "Grade Petitions";
@@ -72,7 +76,7 @@ export function ControlWorkspaceNav({
                   : undefined
               }
             >
-              <FileCheck2 aria-hidden="true" />
+              <FilePenLine aria-hidden="true" />
               {petitionsLabel}
               {petitionCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-squircle bg-primary/15 px-1.5 py-0.5 text-xs text-primary">
@@ -83,23 +87,45 @@ export function ControlWorkspaceNav({
             </Link>
           </Button>
         )}
+        {(user?.role === "admin" ||
+          user?.permissions?.includes(
+            PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,
+          )) && (
+          <Button
+            asChild
+            variant={section === "withdrawals" ? "secondary" : "outline"}
+          >
+            <Link
+              href={`/${locale}/admin/control/withdrawals`}
+              aria-current={section === "withdrawals" ? "page" : undefined}
+            >
+              <UserRoundMinus aria-hidden="true" />{" "}
+              {isAr ? "طلبات الانسحاب" : "Withdrawals"}
+            </Link>
+          </Button>
+        )}
       </nav>
-      <AdminActionGroup rtl={isAr} actions={[
-        onBulkLock && {
-          id: "bulk-lock",
-          label: isAr ? "إدارة قفل الكنترول الجماعي" : "Bulk Lock / Unlock Control",
-          icon: <Lock />,
-          size: "default",
-          onSelect: onBulkLock,
-        },
-        onBulkApprove && {
-          id: "bulk-approve",
-          label: isAr ? "اعتماد الكشوف جماعيًا" : "Bulk sheet approval",
-          icon: <CheckCircle2 />,
-          size: "default",
-          onSelect: onBulkApprove,
-        },
-      ]} />
+      <AdminActionGroup
+        rtl={isAr}
+        actions={[
+          onBulkLock && {
+            id: "bulk-lock",
+            label: isAr
+              ? "إدارة قفل الكنترول الجماعي"
+              : "Bulk Lock / Unlock Control",
+            icon: <Lock />,
+            size: "default",
+            onSelect: onBulkLock,
+          },
+          onBulkApprove && {
+            id: "bulk-approve",
+            label: isAr ? "اعتماد الكشوف جماعيًا" : "Bulk sheet approval",
+            icon: <CheckCircle2 />,
+            size: "default",
+            onSelect: onBulkApprove,
+          },
+        ]}
+      />
 
       {petitionLabel && petitionsHref && (
         <nav aria-label={isAr ? "مسار التنقّل" : "Breadcrumb"}>

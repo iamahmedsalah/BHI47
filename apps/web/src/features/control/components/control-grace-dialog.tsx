@@ -224,8 +224,8 @@ function PassRateImpactCard({
 
           <span className="rounded-squircle border border-border/70 bg-card px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
             {text(
-              `حد النجاح > ${transition.threshold} درجة`,
-              `Pass mark > ${transition.threshold}`,
+              `حد النجاح \u2066≥ ${transition.threshold}\u2069 درجة`,
+              `Pass mark ≥ ${transition.threshold}`,
             )}
           </span>
         </div>
@@ -610,8 +610,8 @@ export function ControlGraceDialog({
         }
       }
 
-      if (beforeScore > resolvedThreshold) passedBefore += 1;
-      if (afterScore > resolvedThreshold) passedAfter += 1;
+      if (beforeScore >= resolvedThreshold) passedBefore += 1;
+      if (afterScore >= resolvedThreshold) passedAfter += 1;
     }
 
     const eligibleTotal = presentCount + bannedCount;
@@ -1365,8 +1365,8 @@ export function ControlGraceDialog({
                             row.after === preview.max &&
                             baseOriginal + preview.amount > preview.max;
                           const crossedPass =
-                            row.before <= resolvedThreshold &&
-                            row.after > resolvedThreshold;
+                            row.before < resolvedThreshold &&
+                            row.after >= resolvedThreshold;
 
                           return (
                             <tr

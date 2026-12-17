@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PERMISSIONS } from "@student-portal/shared";
@@ -141,13 +142,7 @@ export function AdmissionFollowupsPanel({
       {showTitle && <h2 className="text-lg font-semibold">{t(`lifecycle.${kind}`)}</h2>}
       {query.isLoading && <p role="status">{t("loading")}</p>}
       {query.isError && (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void query.refetch()}
-        >
-          {t("retry")}
-        </Button>
+        <RetryState compact error={query.error} retrying={query.isFetching} onRetry={()=>query.refetch()} />
       )}
       {query.data?.items.length === 0 && <p>{t("lifecycle.noFollowups")}</p>}
       {query.data?.items.map((item) => (

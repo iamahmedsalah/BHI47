@@ -447,6 +447,7 @@ describe('control course summary projection', () => {
     >;
     const groupStage = pipeline[1]?.$group as Record<string, unknown>;
     expect(JSON.stringify(groupStage?.passed)).toContain('"then":15');
+    expect(JSON.stringify(groupStage?.passed)).toContain('"$gte":["$grade"');
 
     const officialCounts = jest
       .spyOn(ControlReleaseStore.prototype, 'officialCourseCounts')

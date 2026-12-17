@@ -329,7 +329,7 @@ export class ControlSheetsService {
                     { $in: ['$examType', ['midterm', 'final']] },
                     { $eq: ['$status', 'present'] },
                     { $ne: ['$grade', null] },
-                    { $gt: ['$grade', thresholdExpr] },
+                    { $gte: ['$grade', thresholdExpr] },
                   ],
                 },
                 1,
@@ -640,6 +640,7 @@ export class ControlSheetsService {
             : workflowState === 'IN_REVIEW' || isPartialInReview
               ? caps.canEditReview
               : caps.canEnter && ['DRAFT', 'RETURNED'].includes(workflowState)),
+        canCarryIc: sheet.component === 'final' && caps.canReview && caps.canEnter,
         canEditReview: caps.canEditReview && canWriteGrades,
         canSubmit: caps.canSubmit,
         canReview: caps.canReview,
@@ -647,7 +648,10 @@ export class ControlSheetsService {
         canSubmitApproval: caps.canSubmitApproval,
         canReopen: caps.canReopen && !sheet.locked,
         canOpenPartial:
-          caps.canOpenPartial && workflowState === 'APPROVED' && !sheet.locked,
+          sheet.component === 'midterm' &&
+          caps.canOpenPartial &&
+          workflowState === 'APPROVED' &&
+          !sheet.locked,
         canSubmitPartial:
           caps.canSubmit && canWriteGrades && isPartialEditing && !sheet.locked,
         canSubmitPartialApproval:
@@ -688,6 +692,7 @@ export class ControlSheetsService {
     user: AuthenticatedUser,
     sheetId: string,
     query: ControlEntriesQueryDto,
+    includeWithdrawn = false,
   ) {
     this.access.assertPermission(user, PERMISSIONS.CONTROL_SHEETS_VIEW);
     const { sheet, course } = await this.requireSheetInScope(user, sheetId);
@@ -717,7 +722,9 @@ export class ControlSheetsService {
     const gradeByStudent = new Map(grades.map((g) => [String(g.studentId), g]));
 
     const withdrawals =
-      sheet.component === 'final' && !isFacultyGradeEntry(user, sheet)
+      includeWithdrawn ||
+      (sheet.component === 'final' && !isFacultyGradeEntry(user, sheet)) ||
+      grades.some((grade) => !rosterIds.has(String(grade.studentId)))
         ? await courseWithdrawalRequests(this.gradeModel.db, sheet)
         : [];
     const withdrawalByStudent = new Map(
@@ -728,6 +735,15 @@ export class ControlSheetsService {
       ...gradeByStudent.keys(),
       ...withdrawals.map((request) => String(request.studentId)),
     ]);
+    for (const request of withdrawals) {
+      if (request.state === 'approved' && !includeWithdrawn)
+        allIds.delete(String(request.studentId));
+      if (
+        request.state === 'pending' &&
+        (sheet.component !== 'final' || isFacultyGradeEntry(user, sheet))
+      )
+        withdrawalByStudent.delete(String(request.studentId));
+    }
     const accountIds = [...allIds].map((id) => new Types.ObjectId(id));
     const statuses =
       (await this.registrationModel.db?.db

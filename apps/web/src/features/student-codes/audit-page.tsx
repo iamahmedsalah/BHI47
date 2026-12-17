@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import { HelpNote } from "@/components/ui/help-note";
 
 import { curriculumDepartmentLabel, type StudentCodeAuditResult } from "@student-portal/shared";
@@ -890,9 +891,7 @@ export default function StudentCodesPage({
             isLoading={query.isLoading}
             isError={query.isError}
             errorMessage={t("errors.load")}
-            onRetry={() => {
-              void query.refetch();
-            }}
+            onRetry={() => query.refetch()}
             retryLabel={t("retry")}
             emptyMessage={t("empty")}
             loadingMessage={t("loading")}
@@ -1059,17 +1058,17 @@ export default function StudentCodesPage({
                 })()}
               </div>
             ) : (
-              <div className="p-6 text-center text-sm text-muted-foreground">
-                {dir === "rtl"
-                  ? "لم يتم العثور على بيانات الطالب."
-                  : "Student profile could not be loaded."}
-                <Button
-                  variant="outline"
-                  onClick={() => studentProfileQuery.refetch()}
-                >
-                  {t("retry")}
-                </Button>
-              </div>
+              <RetryState
+                compact
+                message={
+                  dir === "rtl"
+                    ? "لم يتم العثور على بيانات الطالب."
+                    : "Student profile could not be loaded."
+                }
+                error={studentProfileQuery.error}
+                retrying={studentProfileQuery.isFetching}
+                onRetry={() => studentProfileQuery.refetch()}
+              />
             )}
           </DialogContent>
         </Dialog>

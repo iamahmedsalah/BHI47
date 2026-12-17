@@ -1,5 +1,6 @@
 "use client";
 
+import { RetryState } from "@/components/ui/retry-state";
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -298,23 +299,7 @@ export function ControlWorkflowHistoryDialog({
             </span>
           </div>
         ) : isError ? (
-          <div
-            role="alert"
-            className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs space-y-2"
-          >
-            <p className="font-semibold text-rose-400">
-              {getApiErrorMessage(error)}
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="rounded-squircle"
-              onClick={() => void refetch()}
-            >
-              {controlText("retry")}
-            </Button>
-          </div>
+          <RetryState compact message={getApiErrorMessage(error)} error={error} onRetry={()=>refetch()} />
         ) : (
           <div className="space-y-5 py-1">
             {/* 4-Stage Milestone Overview */}

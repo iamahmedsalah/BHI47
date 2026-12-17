@@ -177,7 +177,7 @@ export class ControlWorkbookService {
   async workbook(
     user: AuthenticatedUser,
     sheetId: string,
-    view: 'grid' | 'import' | 'export' = 'grid',
+    view: 'grid' | 'import' | 'export' | 'report' = 'grid',
   ) {
     const forImport = view === 'import';
     this.access.assertPermission(user, PERMISSIONS.CONTROL_SHEETS_VIEW);
@@ -186,7 +186,8 @@ export class ControlWorkbookService {
       sheetId,
     );
     const numericOnly = !forImport && isFacultyGradeEntry(user, sheet);
-    const maskExamStates = view === 'export' && numericOnly;
+    const maskExamStates =
+      (view === 'export' || view === 'report') && numericOnly;
     // Sample revisions before reading marks. A write during the read must be
     // detected by the next status check, even if only part of it is visible here.
     const componentSheets = await this.sheets
@@ -198,7 +199,7 @@ export class ControlWorkbookService {
       .select('_id component workflowState revision locked')
       .lean();
     const [roster, scheme, docs] = await Promise.all([
-      this.sheetService.listEntries(user, sheetId, {}),
+      this.sheetService.listEntries(user, sheetId, {}, view === 'report'),
       this.schemes.getScheme(
         String(sheet.courseId),
         sheet.academicYear,
@@ -409,15 +410,7 @@ export class ControlWorkbookService {
         ...(numericOnly
           ? [entry?.rev ?? 0]
           : [
-              component === 'final' && row.withdrawal === 'approved'
-                ? STATUS_ARABIC_LABELS[
-                    row.withdrawalKind === 'military'
-                      ? 'military_withdrawal'
-                      : 'withdrawn'
-                  ]
-                : entry?.status
-                  ? STATUS_ARABIC_LABELS[entry.status]
-                  : '',
+              entry?.status ? STATUS_ARABIC_LABELS[entry.status] : '',
               '',
               '',
               entry?.rev ?? 0,
@@ -1153,16 +1146,9 @@ export class ControlWorkbookService {
         (!active?.status || active.status === 'present')
       )
         continue;
-      const localizedStatus =
-        row.withdrawal === 'approved'
-          ? STATUS_ARABIC_LABELS[
-              row.withdrawalKind === 'military'
-                ? 'military_withdrawal'
-                : 'withdrawn'
-            ]
-          : active?.status
-            ? (STATUS_ARABIC_LABELS[active.status] ?? active.status)
-            : '';
+      const localizedStatus = active?.status
+        ? (STATUS_ARABIC_LABELS[active.status] ?? active.status)
+        : '';
       page.addRow([
         row.studentCode,
         row.nameAr || row.name,
@@ -1874,17 +1860,7 @@ export class ControlWorkbookService {
         continue;
       }
       seen.add(id);
-      if (student.notRegistered) {
-        if (
-          student.withdrawal === 'approved' &&
-          normalizedStatus ===
-            (student.withdrawalKind === 'military'
-              ? 'military_withdrawal'
-              : 'withdrawn') &&
-          importedScore.ok &&
-          importedScore.value === null
-        )
-          continue;
+      if (student.notRegistered || student.withdrawal === 'approved') {
         fail('Student identity/registration mismatch');
         continue;
       }
@@ -1930,7 +1906,6 @@ export class ControlWorkbookService {
         }
         if (
           student.withdrawal ||
-          current?.isPublished ||
           Number(
             row.expectedRev === '' || row.expectedRev == null
               ? (current?.rev ?? 0)
