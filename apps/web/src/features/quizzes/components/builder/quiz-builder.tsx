@@ -180,7 +180,7 @@ export function QuizBuilder({ quizId, initialCourseId = '', workspace }: {
         setRetry((current) => current?.key === loadKey ? undefined : current);
       }
     };
-    return <QuizRetryState isAr={isAr} message={message} retrying={Boolean(retrying)} onRetry={() => void retryLoad()} />;
+    return <QuizRetryState isAr={isAr} message={message} error={loadError} retrying={Boolean(retrying)} onRetry={retryLoad} />;
   }
   if ((quizId && !quiz.data) || !courses.data || !user) {
     return <p role="status">{isAr ? 'جاري تحميل المحرر…' : 'Loading builder…'}</p>;

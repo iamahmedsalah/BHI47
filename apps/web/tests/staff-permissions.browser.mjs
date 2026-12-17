@@ -131,10 +131,11 @@ try {
       'control_partial_open',
       'control_coursework_preview',
       'control_coursework_apply',
+      'control_withdrawals_approve',
     ]) {
       await page.getByRole('checkbox', { name: messages.labels[permission], exact: true }).waitFor();
     }
-    assert.equal(await page.getByRole('checkbox').count(), 30);
+    assert.equal(await page.getByRole('checkbox').count(), 31);
     await page.getByRole('button',{name:messages.section,exact:true}).click();
     await page.getByRole('option',{name:messages.groups.tuition,exact:true}).click();
     await page.getByRole('checkbox',{name:messages.labels.tuition_status_manage,exact:true}).waitFor();

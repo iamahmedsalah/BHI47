@@ -458,6 +458,18 @@ async function main() {
       await page.getByTestId("book").setInputFiles(file("book.pdf"));
       await bell.click();
       const drawer = page.getByRole("dialog");
+      // Upload activity belongs to the Uploads tab. The bell only counts
+      // unread staff notices, and this fixture has none.
+      const expectUploadCount = async (count) => {
+        const label = isAr ? "الرفع" : "Uploads";
+        await drawer
+          .getByRole("button", {
+            name: count ? `${label} ${count}` : label,
+            exact: true,
+          })
+          .waitFor();
+        assert.equal((await bell.innerText()).trim(), "", "Uploads do not change unread staff notices");
+      };
       await drawer.getByRole("progressbar").first().waitFor();
       await page.waitForFunction(() =>
         [...document.querySelectorAll("[role=dialog] [role=progressbar]")].some(
@@ -480,10 +492,7 @@ async function main() {
         0,
         "Active uploads replace the empty state",
       );
-      assert.ok(
-        (await bell.textContent()) === "2",
-        "Both active and queued uploads appear on the bell",
-      );
+      await expectUploadCount(2);
       await page.screenshot({
         path: path.join(output, `${locale}-notifications.png`),
         fullPage: true,
@@ -518,6 +527,7 @@ async function main() {
         })
         .nth(1)
         .waitFor({ timeout: 25000 });
+      await expectUploadCount(0);
       await page.keyboard.press("Escape");
       assert.equal(
         await page
@@ -571,11 +581,7 @@ async function main() {
       await drawer
         .getByText("Synthetic upload failure", { exact: true })
         .waitFor({ timeout: 20000 });
-      assert.equal(
-        await bell.textContent(),
-        "1",
-        "Failed uploads keep an attention badge until retry or dismissal",
-      );
+      await expectUploadCount(1);
       const beforeRetry = posts;
       await page.waitForTimeout(500);
       assert.equal(posts, beforeRetry);
@@ -592,6 +598,7 @@ async function main() {
         .nth(2)
         .waitFor({ timeout: 20000 });
       assert.equal(posts, beforeRetry + 1);
+      await expectUploadCount(0);
       await page.keyboard.press("Escape");
       await page.getByTestId("book").setInputFiles(file("cancel.pdf"));
       const tray = page.getByRole("complementary", {
@@ -693,7 +700,10 @@ async function main() {
     await openMaterials.click();
     await previewPage.getByText(pdf.description, { exact: true }).waitFor();
     await openPreview.click();
-    await previewPage.getByText("Preview is currently unavailable. You can try downloading the file directly.").waitFor();
+    await previewPage
+      .getByRole("alert")
+      .getByText("Preview is currently unavailable.", { exact: false })
+      .waitFor();
     const downloading = previewPage.waitForEvent("download");
     await previewPage.getByRole("button", { name: "Download file instead", exact: true }).click();
     const downloaded = await downloading;

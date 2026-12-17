@@ -253,7 +253,17 @@ try{
   page=await browser.newPage({viewport:{width:1440,height:950}});
   page.on('pageerror',e=>{errors.push(e.message);console.error('Control release browser runtime error:',e.message);});
   const select=async(label,value)=>{await page.getByRole('button',{name:label,exact:true}).click();await page.getByRole('option',{name:value,exact:true}).click();};
-  const resultCards=(scope,locale)=>scope.getByRole('list',{name:locale==='ar'?'نتائج المقررات':'Course results',exact:true});
+  const assertFinalResult = async (scope, locale) => {
+    const table = scope.getByRole('table');
+    const row = table.getByRole('row').filter({ hasText: '48 / 60' });
+    await table.getByRole('columnheader', { name: locale === 'ar' ? 'التقدير والحالة' : 'Grade & Status', exact: true }).waitFor();
+    await row.getByText('48 / 60', { exact: true }).waitFor();
+    await row.getByText('B+', { exact: true }).waitFor();
+    await row.getByText('3.3', { exact: true }).waitFor();
+    assert.equal(await row.getByText(/80(?:\.0)?%|80\s*\/\s*100/).count(), 0, 'course totals stay private');
+    assert.equal(await scope.getByText(locale === 'ar' ? 'المجموع الكلي' : 'Total Score', { exact: true }).count(), 0);
+    await assertFits(table.locator('..'));
+  };
   const assertFits=async(scope)=>assert.ok(await scope.evaluate(node=>node.scrollWidth<=node.clientWidth+2),'result content fits without horizontal scrolling');
   const assertCompactMidterm=async(table,locale)=>{
     const headerNames=locale==='ar'?['المقرر','الميدترم']:['Course','Midterm'];
@@ -392,17 +402,13 @@ try{
   assert.ok(await arPreview.evaluate(node=>node.scrollWidth<=node.clientWidth+2),'student preview must fit mobile width');
   for(const width of [390,320]){
     await page.setViewportSize({width,height:844});
-    const cards=resultCards(arPreview,'ar');
-    await cards.getByText('48 / 60',{exact:true}).waitFor();
-    assert.equal(await arPreview.getByRole('table').count(),0);
-    await assertFits(cards);
+    await assertFinalResult(arPreview,'ar');
     await assertFits(arPreview);
   }
   await page.setViewportSize({width:1440,height:950});
   await arPreview.getByRole('table').getByText('48 / 60',{exact:true}).waitFor();
   await arPreview.getByRole('button',{name:ar.studentPreview.mobileLayout,exact:true}).click();
-  await resultCards(arPreview,'ar').getByText('48 / 60',{exact:true}).waitFor();
-  assert.equal(await arPreview.getByRole('table').count(),0);
+  await assertFinalResult(arPreview,'ar');
   await arPreview.screenshot({path:path.join(output,'admin-ar-student-mobile-preview.png')});
   await arPreview.getByRole('button',{name:'Close',exact:true}).click();
   await select(ar.component,ar.midterm);
@@ -591,7 +597,7 @@ try{
       assert.equal(headers.some(value=>/Coursework|أعمال السنة/.test(value)),false);
       assert.equal(headers.some(value=>/Midterm Exam/.test(value)),locale==='en'&&mode!=='final');
       assert.equal(headers.some(value=>/Final Exam/.test(value)),locale==='en'&&mode!=='midterm');
-      if(mode!=='midterm')await page.getByRole('row').filter({hasText:'111'}).getByText('80.0%' ,{exact:true}).waitFor();
+      if(mode!=='midterm')await assertFinalResult(page,locale);
       const academicWarnings=page.getByText(locale==='en'?'Academic warnings':'عدد الإنذارات الأكاديمية',{exact:true});
       if(mode==='midterm')assert.equal(await academicWarnings.count(),0,'midterm-only results must not display official academic summary cards');
       else await academicWarnings.waitFor();
@@ -604,14 +610,11 @@ try{
           const table=page.getByRole('table');
           await table.getByRole('cell',{name:'5 / 20',exact:true}).waitFor();
           await assertCompactMidterm(table,locale);
-          assert.equal(await resultCards(page,locale).count(),0);
         }else{
-          const cards=resultCards(page,locale);
-          await cards.getByText('80.0%',{exact:true}).waitFor();
-          assert.equal(await page.getByRole('table').count(),0);
-          assert.equal(await cards.getByRole('listitem').count(),1);
-          if(mode==='both')await cards.getByText('15 / 20',{exact:true}).waitFor();
-          await assertFits(cards);
+          await assertFinalResult(page,locale);
+          const table = page.getByRole('table');
+          assert.equal(await table.getByRole('row').count(),2);
+          assert.equal(await table.getByText('15 / 20',{exact:true}).count(),mode==='both'?1:0);
         }
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
         await page.screenshot({path:path.join(output,`student-${locale}-${mode}-${width}.png`),fullPage:true});
@@ -625,7 +628,8 @@ try{
       const row=page.getByRole('row').filter({hasText:'111'});
       await row.getByText('15 / 20',{exact:true}).waitFor();
       await row.getByText(messages[locale].control.states[status],{exact:true}).first().waitFor();
-      if(status!=='incomplete')await row.getByText('32.0%' ,{exact:true}).waitFor();
+      assert.equal(await row.getByText('32.0%',{exact:true}).count(),0);
+      if(status==='absent')await row.getByText('F',{exact:true}).waitFor();
       if(status==='banned')await row.getByText('FX',{exact:true}).waitFor();
       if(status==='incomplete')await row.getByText('IC',{exact:true}).waitFor();
       const academicWarnings=page.getByText(locale==='en'?'Academic warnings':'عدد الإنذارات الأكاديمية',{exact:true});
@@ -690,7 +694,8 @@ try{
     zeroRecorded=true;
     await page.goto(url);
     await row.getByText('0 / 60',{exact:true}).waitFor();
-    await row.getByText('0.0%',{exact:true}).waitFor();
+    await row.getByText('F',{exact:true}).waitFor();
+    assert.equal(await row.getByText('0.0%',{exact:true}).count(),0);
     await gpa.getByText('0.00 / 4.00',{exact:true}).waitFor();
     await credits.getByText('0',{exact:true}).waitFor();
     zeroRecorded=false;

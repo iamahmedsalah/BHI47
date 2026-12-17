@@ -954,8 +954,8 @@ try {
   const midtermRate=page.getByRole('group',{name:'Midterm pass rate',exact:true});
   const finalRate=page.getByRole('group',{name:'Final pass rate',exact:true});
   assert.equal(await finalRate.count(),0,'only the selected midterm rate is displayed');
-  // One of two present marks exceeds 18. Unentered rows do not count.
-  await midtermRate.getByText('50.00%',{exact:true}).waitFor();
+  // Both present marks (18 and 19) pass. Unentered rows do not count.
+  await midtermRate.getByText('100.00%',{exact:true}).waitFor();
   await assertPassRateLayout(page, midtermRate);
   const heldRow=page.locator('tbody tr').filter({hasText:'260001'});
   await heldRow.getByRole('cell',{name:'Blocked',exact:true}).waitFor();
@@ -1018,20 +1018,21 @@ try {
   await page.getByRole('status').filter({hasText:/All changes saved/}).locator('svg[aria-hidden="true"]').waitFor();
   assert.equal(rows[0].components.midterm.status,'banned');
   assert.equal(rows[0].components.midterm.score,null);
-  await midtermRate.getByText('33.33%',{exact:true}).waitFor();
+  await midtermRate.getByText('66.67%',{exact:true}).waitFor();
   assert.equal(await optionalReason.inputValue(),'');
   await page.getByRole('button',{name:'260001 Component status',exact:true}).click();
   await page.getByRole('option',{name:'Absent',exact:true}).click();
   await page.getByRole('status').getByText(/All changes saved/).waitFor();
   assert.equal(rows[0].components.midterm.status,'absent');
-  await midtermRate.getByText('50.00%',{exact:true}).waitFor();
+  await midtermRate.getByText('100.00%',{exact:true}).waitFor();
   await mark.fill('');
   assert.equal(await mark.inputValue(), '0', 'deleting the displayed zero does not unset an explicit absence');
   assert.equal(rows[0].components.midterm.status,'absent');
   await page.goto(`${base}/en/admin/control/${ids.final}`);
   await page.getByRole('textbox',{name:'260001 Final',exact:true}).waitFor();
   assert.equal(await midtermRate.count(),0,'midterm rate is hidden on the final tab');
-  await finalRate.getByText('50.00%',{exact:true}).waitFor();
+  // A final mark of 30 passes just like 31.
+  await finalRate.getByText('100.00%',{exact:true}).waitFor();
   await assertPassRateLayout(page, finalRate);
   for(const state of ['Banned','Incomplete']) {
     await page.getByRole('button',{name:'260001 Component status',exact:true}).click();
@@ -1051,17 +1052,18 @@ try {
   await page.getByRole('table').evaluate(table=>table.parentElement.scrollTop=table.parentElement.scrollHeight);
   await page.getByRole('button',{name:'Next',exact:true}).click();
   await page.getByRole('textbox',{name:'260101 Midterm',exact:true}).waitFor();
-  await midtermRate.getByText('50.00%',{exact:true}).waitFor();
+  await midtermRate.getByText('100.00%',{exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelector('table').parentElement.scrollTop===0);
   await page.getByRole('table').evaluate(table=>table.parentElement.scrollTop=table.parentElement.scrollHeight);
   await page.getByRole('button',{name:'Previous',exact:true}).click();
   await mark.waitFor();
   await page.waitForFunction(()=>document.querySelector('table').parentElement.scrollTop===0);
   const readsBeforeSave=workbookReads;await mark.fill('17.5');await page.getByRole('status').getByText(/All changes saved/).waitFor();assert.equal(rows[0].components.midterm.score,17.5);await page.waitForLoadState('networkidle');assert.equal(workbookReads,readsBeforeSave,'autosave must patch acknowledged rows instead of downloading the whole roster');
-  await mark.fill('19');await page.getByRole('status').getByText(/All changes saved/).waitFor();
   await midtermRate.getByText('66.67%',{exact:true}).waitFor();
+  await mark.fill('19');await page.getByRole('status').getByText(/All changes saved/).waitFor();
+  await midtermRate.getByText('100.00%',{exact:true}).waitFor();
   await mark.fill('18');await page.getByRole('status').getByText(/All changes saved/).waitFor();
-  await midtermRate.getByText('33.33%',{exact:true}).waitFor();
+  await midtermRate.getByText('100.00%',{exact:true}).waitFor();
   assert.equal(workbookReads,readsBeforeSave,'pass rates update from acknowledged saves without refetching the workbook');
   await mark.press('Enter');assert.equal(await page.getByRole('textbox',{name:'260002 Midterm',exact:true}).evaluate(el=>document.activeElement===el),true);
   denySave=true;await mark.fill('16');await page.getByText('Synthetic save failure').waitFor();assert.equal(await mark.inputValue(),'16');await page.getByRole('button',{name:'Toggle fixture editor',exact:true}).click();await page.getByRole('button',{name:'Toggle fixture editor',exact:true}).click();await page.getByText('Your unsaved draft was restored. Review the current marks and scheme, then retry saving.',{exact:true}).waitFor();assert.equal(await mark.inputValue(),'16');denySave=false;
@@ -1146,7 +1148,7 @@ try {
     assert.equal(await page.getByRole('textbox',{name:'260003 ' + (component === 'midterm' ? 'Midterm' : 'Final'),exact:true}).inputValue(),'');
     const enteredMarks = rows.map((row) => row.components[component]);
     const total = enteredMarks.filter((mark) => mark?.status === 'present' || mark?.status === 'banned').length;
-    const passed = enteredMarks.filter((mark) => mark?.status === 'present' && mark.score > (component === 'midterm' ? 18 : 30)).length;
+    const passed = enteredMarks.filter((mark) => mark?.status === 'present' && mark.score >= (component === 'midterm' ? 18 : 30)).length;
     await facultyMark.fill('0');
     await rate.getByText(`(${passed}/${total + 1})`,{exact:true}).waitFor();
     await facultyRow.getByRole('cell',{name:'Present',exact:true}).waitFor();
@@ -1199,7 +1201,7 @@ try {
   assert.equal(await page.locator('tbody tr').count(),1);
   const arabicPercent = await page.evaluate(() => new Intl.NumberFormat('ar', {
     style:'percent', minimumFractionDigits:2, maximumFractionDigits:2,
-  }).format(1/3));
+  }).format(2/3));
   await arabicRate.getByText(arabicPercent,{exact:true}).waitFor();
   await page.getByRole('textbox',{name:messages.search,exact:true}).fill('');
   await page.setViewportSize({width:390,height:844});

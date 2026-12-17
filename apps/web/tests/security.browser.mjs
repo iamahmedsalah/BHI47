@@ -635,7 +635,7 @@ try {
     .getByText("Could not load your sessions. Please try again.")
     .waitFor();
   scenario = "normal";
-  await page.getByRole("button", { name: "Try again" }).click();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
   await page.locator("article").filter({ hasText: "Microsoft Edge" }).waitFor();
   scenario = "empty";
   await page.reload();
@@ -759,7 +759,7 @@ try {
     0,
   );
   scenario = "normal";
-  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
   await page
     .getByRole("button", { name: /Make page available|Show syllabi card/ })
     .first()

@@ -436,9 +436,7 @@ export function StudentResultView({
                 course.final?.status === "banned"
               ? course.final?.status === "incomplete"
                 ? "IC"
-                : course.final?.status === "banned"
-                  ? "F"
-                  : (outcome?.letterGrade ?? courseScale.letter)
+                : (outcome?.letterGrade ?? courseScale.letter)
               : undefined,
       };
     }),
@@ -634,11 +632,9 @@ export function StudentResultView({
                 : "W"
               : course.final?.status === "incomplete"
                 ? "IC"
-                : course.final?.status === "banned"
-                  ? "F"
-                  : outcome
-                    ? (outcome.letterGrade ?? scale.letter)
-                    : undefined;
+                : outcome || course.final?.status === "banned"
+                  ? (outcome?.letterGrade ?? scale.letter)
+                  : undefined;
           const gradeBand = GRADE_SCALE.find((band) => band.letter === letter);
           const letterLabel = gradeBand
             ? isEnglish
@@ -767,8 +763,19 @@ export function StudentResultView({
                 )}
               </dl>
             )}
-            <div className="m-3 overflow-x-auto rounded-xl border border-border bg-card @min-[640px]/results:m-0 @min-[640px]/results:rounded-none @min-[640px]/results:border-0 print:m-0">
-              <table className="w-full border-collapse text-start text-xs">
+            <div className={cn(
+              "m-3 overflow-x-auto rounded-xl border border-border bg-card @min-[640px]/results:m-0 @min-[640px]/results:rounded-none @min-[640px]/results:border-0 print:m-0",
+              showFinal && "@max-[440px]/results:mx-1",
+            )}>
+              <table className={cn(
+                "w-full border-collapse text-start text-xs",
+                showFinal && [
+                  "@max-[440px]/results:table-fixed @max-[440px]/results:[overflow-wrap:anywhere]",
+                  "@max-[440px]/results:[&_th]:px-0.5 @max-[440px]/results:[&_th]:text-[11px] @max-[440px]/results:[&_th_svg]:hidden",
+                  "@max-[440px]/results:[&_td]:px-0.5 @max-[440px]/results:[&_td_.font-mono]:px-0.5 @max-[440px]/results:[&_td_.font-mono]:text-[11px]",
+                  "@max-[440px]/results:[&_td_span.border]:max-w-full @max-[440px]/results:[&_td_span.border]:px-1 @max-[440px]/results:[&_td_span.border]:text-[11px]",
+                ],
+              )}>
                 <thead>
                   <tr className="border-b border-border/80 bg-secondary/20 text-muted-foreground font-bold text-start">
                     <th
@@ -855,7 +862,7 @@ export function StudentResultView({
                           <span className="block text-xs leading-snug font-bold text-foreground [overflow-wrap:anywhere] @min-[400px]/results:text-sm">
                             {course.courseName}
                           </span>
-                          <div className="flex items-center gap-2 mt-1">
+                          <div className="mt-1 flex flex-wrap items-center gap-2 @max-[440px]/results:gap-1">
                             <bdi className="max-w-full rounded border border-border/50 bg-muted/60 px-1.5 font-mono text-[11px] font-semibold text-muted-foreground [overflow-wrap:anywhere] @min-[640px]/results:py-0.5 print:py-0.5">
                               {course.courseCode}
                             </bdi>
@@ -904,8 +911,8 @@ export function StudentResultView({
                           <td className="p-2 text-center @min-[640px]/results:p-4">
                             {course.final ? (
                               course.final.status === "present" ? (
-                                <span className="inline-flex items-center justify-center whitespace-nowrap font-mono font-bold text-xs text-foreground px-2.5 py-1 rounded-squircle bg-muted/50 border border-border/60">
-                                  <bdi>{formatRecordedMark(course.final)}</bdi>
+                                <span className="inline-flex items-center justify-center @min-[440px]/results:whitespace-nowrap font-mono font-bold text-xs text-foreground px-2.5 py-1 rounded-squircle bg-muted/50 border border-border/60">
+                                  <bdi dir="ltr">{formatRecordedMark(course.final)}</bdi>
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-squircle text-[10px] font-bold bg-rose-500/10 text-rose-600 border border-rose-500/20">

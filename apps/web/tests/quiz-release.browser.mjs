@@ -55,7 +55,7 @@ const bankFixtures = [
 let settings;
 let importResult;
 let staffOnly = false;
-let denyAssignedCourses = false;
+let assignedCoursesFailure = 0;
 let denyStaffCourses = false;
 let staffSaveFailure;
 let staffProfile;
@@ -164,7 +164,10 @@ const server = http.createServer(async (req, res) => {
           name: second ? 'Second assigned course' : 'Assigned teaching course', nameAr: second ? 'المقرر الثاني' : 'مقرر عضو هيئة التدريس',
           teachingAssistantIds: [fixtureId] }], totalPages: 2 }));return;
       }
-      if ((staffOnly && pathname === '/admin/courses') || (denyAssignedCourses && pathname === '/staff/me/assigned-courses')) {
+      if (assignedCoursesFailure && pathname === '/staff/me/assigned-courses') {
+        res.statusCode = assignedCoursesFailure; res.end(JSON.stringify({ message: 'Course request failed' })); return;
+      }
+      if (staffOnly && pathname === '/admin/courses') {
         res.statusCode = 403; res.end(JSON.stringify({ message: 'Course request failed' })); return;
       }
       if (pathname === '/admin/quizzes/parse-questions-file') {
@@ -387,11 +390,17 @@ try {
     denyStaffCourses = true;
     await page.goto(`${address}/${locale}/admin/staff?staffType=teaching_assistant`);
     await page.getByRole('button', { name: locale === 'ar' ? /^المقررات المسندة/ : /^Assigned Courses/ }).click();
-    await page.getByRole('alert').getByText(locale === 'ar' ? 'تعذر تحميل المقررات المسندة. أعد المحاولة.' : 'Could not load assigned courses. Please retry.', { exact: true }).waitFor();
+    const staffDialog = page.getByRole('dialog');
+    const coursesAlert = staffDialog.getByRole('alert').getByText(
+      locale === 'ar' ? 'تعذّر تحميل المقررات المسندة' : 'Could not load assigned courses',
+      { exact: true },
+    );
+    await coursesAlert.waitFor();
     denyStaffCourses = false;
-    await page.getByRole('button', { name: locale === 'ar' ? 'إعادة المحاولة' : 'Retry', exact: true }).click();
+    await staffDialog.getByRole('button', { name: locale === 'ar' ? 'إعادة المحاولة' : 'Retry', exact: true }).click();
     await page.getByText('AS101', { exact: true }).waitFor();
     await page.getByText('AS102', { exact: true }).waitFor();
+    await coursesAlert.waitFor({ state: 'hidden' });
     await page.screenshot({ path: path.join(output, `staff-assigned-courses-${locale}.png`), fullPage: true });
     await page.getByRole('button', { name: locale === 'ar' ? 'إغلاق' : 'Close', exact: true }).last().click();
     const beforeReopen = staffCourseRequests.length;
@@ -1011,11 +1020,18 @@ try {
   for (const locale of ['en', 'ar']) {
     const text = (en, ar) => locale === 'ar' ? ar : en;
     await page.setViewportSize({ width: locale === 'ar' ? 390 : 1280, height: 900 });
-    denyAssignedCourses = true;
+    assignedCoursesFailure = 403;
     await page.goto(`${address}/${locale}/admin/quizzes/new?as=staff&staffType=doctor`);
-    await page.getByRole('alert').filter({ hasText: 'Course request failed' }).waitFor();
-    denyAssignedCourses = false;
+    await page.getByRole('alert').getByText(text(
+      'You don’t have permission to view this information.',
+      'ليس لديك صلاحية لعرض هذه البيانات.',
+    ), { exact: true }).waitFor();
     const retry = page.getByRole('button', { name: text('Retry', 'إعادة المحاولة'), exact: true });
+    assert.equal(await retry.count(), 0, 'a forbidden request should not prompt another attempt');
+    assignedCoursesFailure = 503;
+    await page.reload();
+    await page.getByRole('alert').filter({ hasText: 'Course request failed' }).waitFor();
+    assignedCoursesFailure = 0;
     const retryBox = await retry.boundingBox();
     const rootBox = await page.locator('#root').boundingBox();
     assert.ok(Math.abs(retryBox.x + retryBox.width / 2 - (rootBox.x + rootBox.width / 2)) < 2, 'retry is centered within the builder layout');
@@ -1027,7 +1043,7 @@ try {
     await page.route(assignedCourses, waitToRespond);
     try {
       await retry.click();
-      const retrying = page.getByRole('button', { name: text('Retrying…', 'جاري إعادة المحاولة…'), exact: true });
+      const retrying = page.getByRole('button', { name: text('Retrying…', 'جارٍ إعادة المحاولة…'), exact: true });
       await retrying.waitFor();
       assert.equal(await retrying.isDisabled(), true);
     } finally {

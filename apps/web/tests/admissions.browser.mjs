@@ -228,7 +228,10 @@ try {
     await page.getByRole('row').filter({hasText:'270001'}).getByText(t.statuses.AVAILABLE,{exact:true}).waitFor();
     await page.getByRole('checkbox',{name:t.selectAll,exact:true}).check();await page.getByRole('button',{name:t.inspectSelection,exact:true}).click();await dialog.getByText('270002',{exact:false}).waitFor();await page.keyboard.press('Escape');
     denyHistory=true;await actions('270003').click();await page.getByRole('menuitem',{name:t.history,exact:true}).click();await dialog.getByRole('alert').getByText(t.errors.load,{exact:true}).waitFor();
-    denyHistory=false;await dialog.getByRole('button',{name:t.retry,exact:true}).click();await dialog.getByText(t.events.BACKFILLED,{exact:true}).waitFor();await page.keyboard.press('Escape');
+    denyHistory = false;
+    await dialog.getByRole('button', { name: locale === 'ar' ? 'إعادة المحاولة' : 'Retry', exact: true }).click();
+    await dialog.getByText(t.events.BACKFILLED, { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
     await page.screenshot({path:path.join(output,`student-codes-${locale}.png`),fullPage:true});
     await page.goto(`${address}/${locale}/admin/student-codes?academicYear=2026-2027&yearPrefix=27&access=read`);await page.getByText('270002',{exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:t.initialize,exact:true}).count(),0);
