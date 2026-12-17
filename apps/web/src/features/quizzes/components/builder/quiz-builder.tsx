@@ -33,6 +33,7 @@ import { QuizReleaseControls } from '../quiz-release-controls';
 import { QuizResumeSetting } from '../quiz-resume-setting';
 import { QuizRetryState } from '../quiz-retry-state';
 import { QuizSections } from '../quiz-sections';
+import { previewV2Draw } from '../../quiz-preview-questions';
 import { emptyQuestion, invalidQuestion, QuestionEditor, questionIssue, QUIZ_MARKS_ERROR_AR } from './question-editor';
 import { QuestionMarkSettings } from './question-mark-settings';
 import { ExcelImportPreview, QuestionBankPicker } from './question-sources';
@@ -336,8 +337,7 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
     };
   });
   const delivered = draft.randomizeQuestions
-    ? sections.flatMap(({ questions, quotas }) => quotas.flatMap(({ points, count }) =>
-      questions.filter((item) => item.points === points).slice(0, count)))
+    ? previewV2Draw(draft.questions, draft.deliveryQuotas)
     : draft.questions;
   const counts = sections.map(({ questions, count }) => draft.randomizeQuestions ? count : questions.length);
   const totalCount = counts[0] + counts[1];

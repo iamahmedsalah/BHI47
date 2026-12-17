@@ -355,6 +355,10 @@ const server = http.createServer(async (req, res) => {
       }
       res.end(JSON.stringify(data));return;
     }
+    if (pathname === '/logo.webp' || pathname.startsWith('/fonts/')) {
+      res.setHeader('Content-Type', pathname.endsWith('.webp') ? 'image/webp' : pathname.endsWith('.woff2') ? 'font/woff2' : 'font/ttf');
+      res.end(await fs.readFile(path.join(web, 'public', decodeURIComponent(pathname).slice(1)))); return;
+    }
     if (pathname.endsWith('.js') || pathname === '/styles.css') {
       res.setHeader('Content-Type', pathname.endsWith('.js') ? 'text/javascript' : 'text/css');
       res.end(await fs.readFile(path.join(output, pathname.slice(1))));return;
@@ -368,6 +372,173 @@ async function openQuizEditor(page, locale = 'en') {
   const row = page.getByRole('row').filter({ hasText: 'Release fixture' });
   await row.getByRole('button', { name: locale === 'ar' ? 'إجراءات الاختبار' : 'Quiz actions', exact: true }).click();
   await page.getByRole('menuitem', { name: locale === 'ar' ? 'تعديل الاختبار' : 'Edit Quiz', exact: true }).click();
+}
+
+
+async function checkQuizPrintSheet(page) {
+  async function open(locale, fixture, width = 1280) {
+    reset();
+    Object.assign(settings, {
+      presentationVersion: 2, creatorNameAr: 'د. سامي', creatorNameEn: 'Dr. Sami',
+      ...fixture,
+    });
+    const ar = locale === 'ar';
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${address}/${locale}/admin/quizzes${ar ? '?as=staff&staffType=doctor' : ''}`);
+    const row = page.getByRole('row').filter({ hasText: settings.title });
+    await row.getByRole('button', { name: ar ? 'إجراءات الاختبار' : 'Quiz actions', exact: true }).click();
+    const action = ar ? 'ورقة الطباعة' : 'Print sheet';
+    await page.getByRole('menuitem', {
+      name: ar ? action : 'Preview Quiz', exact: true,
+    }).click();
+    if (!ar) await page.getByRole('button', { name: action, exact: true }).click();
+    const title = ar ? 'نموذج إجابة الكويز' : 'Quiz answer key';
+    return {
+      dialog: page.getByRole('dialog', { name: title }),
+      sheet: page.frameLocator(`iframe[title="${title}"]`),
+    };
+  }
+
+  async function selectQuestionPaper(dialog, ar = false) {
+    await dialog.getByRole('button', { name: ar ? 'ورقة الأسئلة' : 'Question paper', exact: true }).click();
+  }
+
+  const firstQuestion = { ...base.questions[0], imageId: bankFixtureId,
+    optionImages: [{ optionIndex: 0, imageId: bankOtherId }, { optionIndex: 1, imageId: bankThirdId }] };
+  const short = await open('ar', { questions: [firstQuestion, reviewQuestions[1]] }, 390);
+  await short.dialog.getByRole('button', { name: 'طباعة', exact: true }).waitFor();
+  await short.sheet.getByText('د. سامي', { exact: false }).waitFor();
+  const pageOne = short.sheet.locator('[data-quiz-print-page]');
+  assert.equal(await pageOne.count(), 1);
+  assert.equal(await pageOne.locator('[data-question-number]').count(), 2);
+  assert.equal(await pageOne.locator('.figure').count(), 2);
+  await pageOne.getByText('أ · 4', { exact: true }).waitFor();
+  await pageOne.getByText('ختم المعهد', { exact: true }).waitFor();
+  await pageOne.getByText('الدرجة الكلية 2.5', { exact: true }).waitFor();
+  await pageOne.screenshot({ path: path.join(output, 'quiz-print-short-ar.png') });
+  const [image] = await Promise.all([
+    page.waitForEvent('download'),
+    short.dialog.getByRole('button', { name: 'تنزيل PNG', exact: true }).click(),
+  ]);
+  assert.match(image.suggestedFilename(), /quiz-answer-key-.*\.png$/);
+  assert.equal((await fs.readFile(await image.path())).subarray(1, 4).toString(), 'PNG');
+  const frame = page.frames().find((item) => item.url() === 'about:srcdoc');
+  await frame.evaluate(() => {
+    window.print = () => document.documentElement.dataset.printCalled = 'true';
+  });
+  await short.dialog.getByRole('button', { name: 'طباعة', exact: true }).click();
+  assert.equal(await frame.locator('html').getAttribute('data-print-called'), 'true');
+  let finishImage;
+  const loadingImage = new Promise((resolve) => { finishImage = resolve; });
+  const imagePath = `**/question-bank/images/${bankThirdId}`;
+  const waitForImage = async (route) => {
+    await loadingImage;
+    await route.continue();
+  };
+  await page.route(imagePath, waitForImage, { times: 1 });
+  const questionsAr = page.getByRole('dialog', { name: 'ورقة أسئلة الكويز' });
+  try {
+    await selectQuestionPaper(short.dialog, true);
+    await questionsAr.getByRole('status').filter({ hasText: 'جاري تجهيز الورقة…' }).waitFor();
+    assert.equal(await questionsAr.getByRole('button', { name: 'طباعة', exact: true }).isEnabled(), false);
+    assert.equal(await page.locator('iframe[title="نموذج إجابة الكويز"]').count(), 0);
+  } finally {
+    finishImage();
+  }
+  const questionsArPage = page.frameLocator('iframe[title="ورقة أسئلة الكويز"]').locator('[data-quiz-print-page]');
+  await questionsArPage.getByText('ب · 5', { exact: true }).waitFor();
+  assert.equal(await questionsArPage.count(), 1);
+  assert.equal(await questionsArPage.locator('.figure').count(), 3);
+  assert.equal(await questionsArPage.locator('.answer').count(), 0);
+  await questionsArPage.getByText('أ · 4', { exact: true }).waitFor();
+  await questionsArPage.getByText('خطأ', { exact: true }).waitFor();
+  assert.equal(await questionsArPage.getByText('الإجابة الصحيحة', { exact: true }).count(), 0);
+  const [questionImage] = await Promise.all([
+    page.waitForEvent('download'),
+    questionsAr.getByRole('button', { name: 'تنزيل PNG', exact: true }).click(),
+  ]);
+  assert.match(questionImage.suggestedFilename(), /^quiz-questions-.*\.png$/);
+  await page.keyboard.press('Escape');
+  await questionsAr.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'إجراءات الاختبار');
+
+  const questions = Array.from({ length: 50 }, (_, index) => ({
+    ...base.questions[0], id: `short-${index + 1}`, text: `Short question ${index + 1}`, points: 0.5,
+  }));
+  const full = await open('en', { questions });
+  const fullPages = full.sheet.locator('[data-quiz-print-page]');
+  await full.sheet.getByText('Institute seal', { exact: true }).waitFor();
+  assert.equal(await fullPages.count(), 2);
+  assert.equal(await full.sheet.locator('[data-question-number]').count(), 50);
+  assert.equal(await fullPages.first().getByText('Institute seal', { exact: true }).count(), 0);
+  await fullPages.last().getByText('Page 2 / 2', { exact: true }).waitFor();
+  await fullPages.first().screenshot({ path: path.join(output, 'quiz-print-50-en-page-1.png') });
+  await fullPages.last().screenshot({ path: path.join(output, 'quiz-print-50-en-page-2.png') });
+  const [pdf] = await Promise.all([
+    page.waitForEvent('download'),
+    full.dialog.getByRole('button', { name: 'Download PDF', exact: true }).click(),
+  ]);
+  const pdfFile = await fs.readFile(await pdf.path());
+  assert.equal(pdfFile.subarray(0, 4).toString(), '%PDF');
+  assert.equal([...pdfFile.toString('latin1').matchAll(/\/Type \/Page\b/g)].length, 2);
+  await full.dialog.getByRole('button', { name: 'Image page', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Page 2', exact: true }).click();
+  const [secondPage] = await Promise.all([
+    page.waitForEvent('download'),
+    full.dialog.getByRole('button', { name: 'Download PNG', exact: true }).click(),
+  ]);
+  assert.match(secondPage.suggestedFilename(), /-2\.png$/);
+  await selectQuestionPaper(full.dialog);
+  const questionDialog = page.getByRole('dialog', { name: 'Quiz question paper' });
+  const questionPages = page.frameLocator('iframe[title="Quiz question paper"]').locator('[data-quiz-print-page]');
+  await questionPages.last().getByText('Institute seal', { exact: true }).waitFor();
+  assert.equal(await questionPages.count(), 2);
+  assert.equal(await questionPages.locator('[data-question-number]').count(), 50);
+  assert.equal(await questionPages.getByText('B · 5', { exact: true }).count(), 50);
+  const [questionPdf] = await Promise.all([
+    page.waitForEvent('download'),
+    questionDialog.getByRole('button', { name: 'Download PDF', exact: true }).click(),
+  ]);
+  assert.match(questionPdf.suggestedFilename(), /^quiz-questions-.*\.pdf$/);
+  const questionPdfFile = await fs.readFile(await questionPdf.path());
+  assert.equal([...questionPdfFile.toString('latin1').matchAll(/\/Type \/Page\b/g)].length, 2);
+
+  const longText = Array.from({ length: 136 }, (_, index) => `Line ${index + 1} with text.`).join('\n');
+  const long = await open('en', {
+    randomizeQuestions: true,
+    deliveryQuotas: [
+      { type: 'mcq', count: 1, points: 2 },
+      { type: 'true_false', count: 1, points: 0.5 },
+    ],
+    questions: [{ ...firstQuestion, text: longText }, ...reviewQuestions],
+  });
+  await long.sheet.getByText('Institute seal', { exact: true }).waitFor();
+  assert.ok(await long.sheet.locator('[data-quiz-print-page]').count() > 2);
+  await long.sheet.getByText('Sample from a randomized quiz', { exact: true }).first().waitFor();
+  await long.sheet.getByText('Total marks 2.5', { exact: true }).first().waitFor();
+  const fragments = long.sheet.locator('[data-question-number="1.1"] > div:nth-child(2) > bdi');
+  assert.equal((await fragments.allTextContents()).join(''), longText);
+  assert.equal(await long.sheet.locator('[data-question-number="2.1"]').count(), 1);
+  await selectQuestionPaper(long.dialog);
+  const longQuestions = page.frameLocator('iframe[title="Quiz question paper"]');
+  await longQuestions.getByText('Institute seal', { exact: true }).waitFor();
+  const questionNumbers = longQuestions.locator('[data-question-number]');
+  assert.deepEqual([...new Set(await questionNumbers.evaluateAll((nodes) => nodes.map((node) => node.dataset.questionNumber)))], ['1.1', '2.1']);
+  assert.equal((await longQuestions.locator('[data-question-number="1.1"] > div:nth-child(2) > bdi').allTextContents()).join(''), longText);
+  await longQuestions.getByText('B · 5', { exact: true }).waitFor();
+
+  const invalid = await open('en', { isPublished: false, questions: [{ ...base.questions[0], correctOptionIndex: -1 }] });
+  await invalid.dialog.getByRole('alert').getByText(/Check the question text, correct answer/).waitFor();
+  assert.equal(await invalid.dialog.getByRole('button', { name: 'Download PDF', exact: true }).isEnabled(), false);
+  await selectQuestionPaper(invalid.dialog);
+  await page.frameLocator('iframe[title="Quiz question paper"]').getByText('B · 5', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('dialog', { name: 'Quiz question paper' }).getByRole('button', { name: 'Download PDF', exact: true }).isEnabled(), true);
+  reset();
+  await page.goto(`${address}/en/dashboard/quizzes`);
+  await page.getByText('Release fixture', { exact: true }).first().waitFor();
+  assert.equal(await page.getByRole('button', { name: 'Print sheet', exact: true }).count(), 0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  console.log('Quiz print sheet passed: Arabic/English, one/two/overflow pages, draw, PNG/PDF/print, draft validation and staff-only access.');
 }
 
 let browser;
@@ -596,6 +767,7 @@ try {
   console.log('Delegated staff forms passed: protected doctor accounts, supporting staff course persistence, administrator-only permissions and read-only restrictions in Arabic and English.');
   }
   if (!process.argv.includes('--staff-only')) {
+  await checkQuizPrintSheet(page);
   for (const locale of ['en', 'ar']) {
     reset();
     imageUploads = 0;
@@ -1252,9 +1424,18 @@ try {
       });
       observer.observe(document.body, { childList: true, subtree: true });
     });
+    await page.addInitScript(() => {
+      if (window.parent !== window) {
+        window.print = () => { document.documentElement.dataset.submissionPrinted = 'true'; };
+      }
+    });
+    const printAnswer = review.getByRole('button', { name: text('Print answer sheet', 'طباعة ورقة الإجابة'), exact: true });
+    const downloadAnswer = review.getByRole('button', { name: text('Download as Image', 'تحميل ورقة الإجابة كصورة'), exact: true });
+    const [printBounds, downloadBounds] = await Promise.all([printAnswer.boundingBox(), downloadAnswer.boundingBox()]);
+    assert.ok(printBounds && downloadBounds && Math.abs(printBounds.y - downloadBounds.y) < 2, 'print and image actions share a row');
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      review.getByRole('button', { name: text('Download as Image', 'تحميل ورقة الإجابة كصورة'), exact: true }).click(),
+      downloadAnswer.click(),
     ]);
     assert.equal(download.suggestedFilename(), 'quiz-submission-TEST001-Release fixture.png');
     const exportedFile = path.join(output, `student-answer-sheet-${locale}.png`);
@@ -1277,6 +1458,22 @@ try {
     assert.ok(!sheet.text.includes('Two plus two?') && !sheet.text.includes('A second choice question'));
     await mcq.getByText('Two plus two?', { exact: true }).waitFor();
     await page.locator('[data-quiz-answer-sheet]').waitFor({ state: 'detached' });
+    await printAnswer.click();
+    const printTitle = text('Student answer sheet', 'ورقة إجابة الطالب');
+    const printFrame = page.frameLocator(`iframe[title="${printTitle}"]`);
+    await printFrame.locator('html[data-submission-printed]').waitFor();
+    const printSheet = printFrame.locator('[data-student-answer-print]');
+    assert.equal(await printFrame.locator('html').getAttribute('dir'), locale === 'ar' ? 'rtl' : 'ltr');
+    for (const value of ['Synthetic student', 'TEST001', 'Release fixture', '60%', text('Institute seal', 'ختم المعهد')]) {
+      assert.ok((await printSheet.textContent()).includes(value));
+    }
+    assert.deepEqual(await printSheet.locator('.result').evaluateAll((rows) =>
+      rows.map((row) => Array.from(row.children, (cell) => cell.textContent))), sheet.rows);
+    assert.equal(await printSheet.getByText('Two plus two?', { exact: true }).count(), 0);
+    assert.ok((await printFrame.locator('style').textContent()).includes('size:A4 portrait'));
+    const frameElement = page.locator(`iframe[title="${printTitle}"]`);
+    await frameElement.evaluate((frame) => frame.contentWindow.dispatchEvent(new Event('afterprint')));
+    await frameElement.waitFor({ state: 'detached' });
   }
   reset();
   settings.questions = reviewQuestions;
@@ -1528,7 +1725,7 @@ try {
     reset(300_000);
     settings = {
       ...settings, presentationVersion: 2, isPublished: false, revision: 0, canEdit: true,
-      contentEditState: 'draft',
+      contentEditState: 'draft', academicYear: '2026/2027', semester: 'first',
       questions: isAr ? base.questions : [
         ...reviewQuestions, { ...base.questions[0], id: 'q-mixed', text: 'Another MCQ' },
       ],
@@ -1554,7 +1751,7 @@ try {
     reset();
     settings = {
       ...settings, presentationVersion: 2, publishedAt: new Date().toISOString(), revision: 4, canEdit: true,
-      contentEditState: 'published_unused',
+      contentEditState: 'published_unused', academicYear: '2026/2027', semester: 'first',
       questions: [
         ...reviewQuestions,
         { ...base.questions[0], id: 'q-second', text: 'Second choice question', points: 1 },

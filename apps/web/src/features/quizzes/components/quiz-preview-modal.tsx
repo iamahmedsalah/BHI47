@@ -31,6 +31,7 @@ import { QuizSections } from './quiz-sections';
 import { AuthorQuizQuestionCard } from './quiz-question-card';
 import { localizedTrueFalse, quizOptionLetter } from '../quiz-options';
 import { ProtectedQuestionImage } from './protected-question-image';
+import { QuizPaperDialog } from './quiz-paper-dialog';
 
 export interface QuizPreviewModalProps {
   quiz: QuizItem | null;
@@ -114,21 +115,24 @@ export function QuizPreviewModal({
               </div>
             </div>
 
-            {canEdit && onEdit && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  onOpenChange(false);
-                  onEdit(quiz);
-                }}
-                className="shrink-0 gap-1.5 rounded-squircle border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold"
-              >
-                <Edit2 className="h-3.5 w-3.5" />
-                <span>{isAr ? 'تعديل الاختبار' : 'Edit Quiz'}</span>
-              </Button>
-            )}
+            <div className="flex shrink-0 flex-wrap gap-2">
+              <QuizPaperDialog quiz={quiz} isAr={isAr} />
+              {canEdit && onEdit && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onEdit(quiz);
+                  }}
+                  className="shrink-0 gap-1.5 rounded-squircle border-primary/30 text-primary hover:bg-primary/10 text-xs font-semibold"
+                >
+                  <Edit2 className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'تعديل الاختبار' : 'Edit Quiz'}</span>
+                </Button>
+              )}
+            </div>
           </div>
         </DialogHeader>
 

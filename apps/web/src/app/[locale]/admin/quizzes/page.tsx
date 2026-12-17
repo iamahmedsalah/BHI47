@@ -21,6 +21,7 @@ import { QuizRetryState } from '@/features/quizzes/components/quiz-retry-state';
 import { ProtectedQuestionImage } from '@/features/quizzes/components/protected-question-image';
 import { QuizSections } from '@/features/quizzes/components/quiz-sections';
 import { QuizAnswerSheetSummary } from '@/features/quizzes/components/quiz-answer-sheet-summary';
+import { printQuizSubmissionSheet } from '@/features/quizzes/quiz-submission-print';
 import { releaseStatus } from '@/features/quizzes/release-utils';
 import { localizedTrueFalse, quizOptionLetter } from '@/features/quizzes/quiz-options';
 import { useQuizReleaseRefresh } from '@/features/quizzes/use-quiz-release-refresh';
@@ -47,12 +48,14 @@ import {
   Upload,
   Download,
   FileSpreadsheet,
+  FileText,
   ShieldAlert,
   AlertTriangle,
   BarChart3,
   TrendingUp,
   CheckCircle,
   ImageIcon,
+  Printer,
   Check,
   X,
   Award,
@@ -123,6 +126,7 @@ import {
   type QuizSubmission,
 } from '@/features/quizzes/api';
 import { QuizPreviewModal } from '@/features/quizzes/components/quiz-preview-modal';
+import { QuizPaperDialog } from '@/features/quizzes/components/quiz-paper-dialog';
 
 /* ─── Question Builder Modal Component ─────────────────── */
 interface QuizFormDialogProps {
@@ -1134,6 +1138,7 @@ function StudentSubmissionDetailDialog({
   isAr,
 }: StudentSubmissionDetailDialogProps) {
   const [isExportingImage, setIsExportingImage] = useState(false);
+  const [isPrintingSheet, setIsPrintingSheet] = useState(false);
   const printSheetRef = React.useRef<HTMLDivElement>(null);
 
   if (!submission || !quiz) return null;
@@ -1178,6 +1183,18 @@ function StudentSubmissionDetailDialog({
   const studentDisplayName = isAr
     ? submission.studentNameAr || submission.studentName
     : submission.studentNameEn || submission.studentName || submission.studentNameAr;
+
+  async function handlePrintSheet() {
+    if (!submission || !quiz || isPrintingSheet) return;
+    setIsPrintingSheet(true);
+    try {
+      await printQuizSubmissionSheet({ quiz, submission, studentName: studentDisplayName || submission.studentCode, questions, isAr, getAnswer });
+    } catch {
+      toast.error(isAr ? 'تعذّر تجهيز ورقة إجابة الطالب.' : 'The student answer sheet could not be prepared.');
+    } finally {
+      setIsPrintingSheet(false);
+    }
+  }
 
   const correctAnswersCount = (submission.answers || []).filter((a) => a.isCorrect).length;
 
@@ -1285,10 +1302,10 @@ function StudentSubmissionDetailDialog({
       <DialogContent className="glass max-h-[92vh] max-w-4xl overflow-y-auto rounded-2xl border border-white/10 p-6 shadow-2xl">
         <DialogHeader className="border-b border-border/80 pb-4 text-start">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
+            <div className="min-w-0">
               <DialogTitle className="flex items-center gap-2 text-lg font-bold text-foreground">
                 <Award className="h-5 w-5 text-primary" />
-                <span>
+                <span className="break-words">
                   {isAr ? 'تفاصيل إجابات الطالب:' : 'Student Submission Details:'}{' '}
                   <span className="text-primary">{studentDisplayName}</span>
                 </span>
@@ -1308,23 +1325,36 @@ function StudentSubmissionDetailDialog({
               </div>
             </div>
 
-            <Button
-              type="button"
-              onClick={handleDownloadImage}
-              disabled={isExportingImage}
-              size="sm"
-              className="rounded-squircle gap-2 bg-primary font-semibold text-white hover:bg-primary/90 shadow-sm"
-              data-no-export="true"
-            >
-              {isExportingImage ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ImageIcon className="h-4 w-4" />
-              )}
-              <span>
-                {isAr ? 'تحميل ورقة الإجابة كصورة' : 'Download as Image'}
-              </span>
-            </Button>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handlePrintSheet()}
+                disabled={isPrintingSheet}
+                aria-busy={isPrintingSheet}
+                aria-label={isAr ? 'طباعة ورقة الإجابة' : 'Print answer sheet'}
+                title={isAr ? 'طباعة ورقة الإجابة' : 'Print answer sheet'}
+              >
+                {isPrintingSheet ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Printer aria-hidden="true" />}
+                {isAr ? 'ورقة الإجابة' : 'Answer sheet'}
+              </Button>
+              <Button
+                type="button"
+                onClick={handleDownloadImage}
+                disabled={isExportingImage}
+                aria-busy={isExportingImage}
+                aria-label={isAr ? 'تحميل ورقة الإجابة كصورة' : 'Download as Image'}
+                size="sm"
+                className="font-semibold shadow-sm"
+                data-no-export="true"
+              >
+                {isExportingImage
+                  ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
+                  : <ImageIcon aria-hidden="true" />}
+                {isAr ? 'تحميل كصورة' : 'Download image'}
+              </Button>
+            </div>
           </div>
         </DialogHeader>
 
@@ -2229,7 +2259,9 @@ function AdminQuizzesContent() {
   const [deleting, setDeleting] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [previewQuiz, setPreviewQuiz] = useState<QuizItem | null>(null);
-  const [, setLoadingQuizId] = useState<string | null>(null);
+  const [quizPaper, setQuizPaper] = useState<{ quiz: QuizItem; returnFocus?: HTMLElement }>();
+  const quizViewRequest = React.useRef(0);
+  const [loadingQuizId, setLoadingQuizId] = useState<string | null>(null);
   const [changingPublication, setChangingPublication] = useState(false);
   const editId = searchParams?.get('edit');
   const requestedEditor = !builder && canWrite && editId ? { courseId: '', quizId: editId } : undefined;
@@ -2301,16 +2333,23 @@ function AdminQuizzesContent() {
     }
   };
 
-  const handleOpenPreview = async (quiz: QuizItem) => {
+  const handleOpenPreview = async (quiz: QuizItem, view: 'preview' | 'paper' = 'preview') => {
+    const request = ++quizViewRequest.current;
     try {
       setLoadingQuizId(quiz._id);
       const full = await getQuiz(quiz._id);
-      setPreviewQuiz(full);
-      setIsPreviewOpen(true);
+      if (request !== quizViewRequest.current) return;
+      if (view === 'paper') {
+        const active = document.activeElement;
+        setQuizPaper({ quiz: full, returnFocus: active instanceof HTMLElement ? active : undefined });
+      } else {
+        setPreviewQuiz(full);
+        setIsPreviewOpen(true);
+      }
     } catch (err) {
-      toast.error(getApiErrorMessage(err));
+      if (request === quizViewRequest.current) toast.error(getApiErrorMessage(err));
     } finally {
-      setLoadingQuizId(null);
+      if (request === quizViewRequest.current) setLoadingQuizId(null);
     }
   };
 
@@ -2606,6 +2645,7 @@ function AdminQuizzesContent() {
                 variant="ghost"
                 size="sm"
                 aria-label={isAr ? 'إجراءات الاختبار' : 'Quiz actions'}
+                aria-busy={loadingQuizId === quiz._id}
                 className="h-8 w-8 p-0 rounded-squircle"
               >
                 <MoreVertical className="h-4 w-4" />
@@ -2622,6 +2662,14 @@ function AdminQuizzesContent() {
                 >
                   <Eye className="h-3.5 w-3.5 text-primary" />
                   <span>{isAr ? 'معاينة الاختبار' : 'Preview Quiz'}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
+                  onSelect={() => void handleOpenPreview(quiz, 'paper')}
+                  disabled={loadingQuizId === quiz._id}
+                  className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium cursor-pointer outline-none data-[highlighted]:bg-primary/10 data-[highlighted]:text-primary data-[disabled]:opacity-50 transition-colors"
+                >
+                  <FileText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>{isAr ? 'ورقة الطباعة' : 'Print sheet'}</span>
                 </DropdownMenu.Item>
                 {canViewSubmissions && (
                   <>
@@ -2839,6 +2887,9 @@ function AdminQuizzesContent() {
           handleOpenEdit(quiz);
         }}
       />
+
+      {quizPaper && <QuizPaperDialog quiz={quizPaper.quiz} isAr={isAr}
+        returnFocus={quizPaper.returnFocus} onClose={() => setQuizPaper(undefined)} />}
 
       {/* Submissions Modal */}
       <SubmissionsModal

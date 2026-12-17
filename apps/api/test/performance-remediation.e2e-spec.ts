@@ -46,6 +46,7 @@ import { QuizAttemptSchema } from '../src/modules/quizzes/schemas/quiz-attempt.s
 import { QuizzesController } from '../src/modules/quizzes/quizzes.controller';
 import { QuizzesService } from '../src/modules/quizzes/quizzes.service';
 import { NotificationSchema } from '../src/modules/notifications/schemas/notification.schema';
+import { CenterService } from '../src/modules/notifications/center.service';
 import { NotificationsController } from '../src/modules/notifications/notifications.controller';
 import { NotificationsService } from '../src/modules/notifications/notifications.service';
 import { ComplaintSchema } from '../src/modules/complaints/schemas/complaint.schema';
@@ -303,11 +304,14 @@ describe('performance remediation: real JWT, isolated MongoDB, HTTP concurrency'
     );
     await Promise.all(claims.map((claim) => sessions.register(claim)));
     const userService = new UsersService(users as never);
+    // Student feed reads do not use the admin notification center.
+    const center = {} as CenterService;
     const notificationService = new NotificationsService(
       notifications as never,
       users as never,
       profiles as never,
       { registerWorker: () => undefined } as never,
+      center,
     );
     const currentFilter = (
       notificationService as unknown as {
@@ -353,6 +357,7 @@ describe('performance remediation: real JWT, isolated MongoDB, HTTP concurrency'
       providers: [
         { provide: QuizzesService, useValue: quizService },
         { provide: NotificationsService, useValue: notificationService },
+        { provide: CenterService, useValue: center },
         {
           provide: JwtStrategy,
           useValue: new JwtStrategy(config, userService, sessions),
