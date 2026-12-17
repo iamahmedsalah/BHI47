@@ -43,9 +43,15 @@ describe('notification identity reads', () => {
       );
       expect(await filter(first)).toEqual({
         $or: [
-          { targetType: 'all' },
-          { targetStudentId: first },
-          { targetType: 'level', targetLevel: '2' },
+          { recipients: first, channels: 'portal' },
+          {
+            recipients: { $exists: false },
+            $or: [
+              { targetType: 'all' },
+              { targetStudentId: first },
+              { targetType: 'level', targetLevel: '2' },
+            ],
+          },
         ],
       });
       expect(users.findById).not.toHaveBeenCalled();

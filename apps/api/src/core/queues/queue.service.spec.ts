@@ -17,6 +17,43 @@ describe('BullMQ producer', () => {
     jest.useRealTimers();
   });
 
+  it('only accepts recent healthy email worker signals with a sender', async () => {
+    const queues = new QueueService();
+    const client = { get: jest.fn(), set: jest.fn() };
+    jest.spyOn(queues as never, 'getQueue').mockReturnValue({
+      getBackend: () => ({ client }),
+    } as never);
+    const signal = {
+      provider: 'resend' as const,
+      from: 'notify@campus.edu',
+      healthy: true,
+      timestamp: Date.now(),
+    };
+    await queues.publishMailWorker({ ...signal });
+    expect(client.set).toHaveBeenCalledWith(
+      expect.any(String),
+      JSON.stringify(signal),
+      { PX: 60_000 },
+    );
+    for (const [patch, state] of [
+      [{}, 'configured'],
+      [{ from: null }, 'unconfigured'],
+      [{ healthy: false }, 'unhealthy'],
+      [{ timestamp: Date.now() - 65_000 }, 'offline'],
+    ] as const) {
+      client.get.mockResolvedValueOnce(JSON.stringify({ ...signal, ...patch }));
+      await expect(queues.mailWorkerStatus()).resolves.toMatchObject({
+        state,
+        ready: state === 'configured',
+      });
+    }
+    client.get.mockRejectedValueOnce(new Error('Redis unavailable'));
+    await expect(queues.mailWorkerStatus()).resolves.toMatchObject({
+      state: 'redis_unavailable',
+      ready: false,
+    });
+  });
+
   it('enqueues through BullMQ with API-side workers disabled', async () => {
     const queues = new QueueService();
     const add = jest.fn().mockResolvedValue({ id: 'email-1' });

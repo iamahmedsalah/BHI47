@@ -13,6 +13,7 @@ interface DatePickerProps {
   placeholder?: string;
   className?: string;
   locale?: string;
+  popupClassName?:string;
 }
 
 export function DatePicker({
@@ -21,6 +22,7 @@ export function DatePicker({
   placeholder,
   className,
   locale = 'ar',
+  popupClassName,
 }: DatePickerProps) {
   const isAr = locale === 'ar';
   const defaultPlaceholder = isAr ? 'اختر التاريخ' : 'Pick a date';
@@ -92,7 +94,8 @@ export function DatePicker({
         <PopoverPrimitive.Content
           align="start"
           sideOffset={6}
-          className="z-50 rounded-2xl border border-border/80 bg-card/95 p-1 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200"
+          dir={isAr?'rtl':'ltr'}
+          className={cn("z-50 rounded-2xl border border-border/80 bg-card/95 p-1 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200",popupClassName)}
         >
           <Calendar
             mode="single"

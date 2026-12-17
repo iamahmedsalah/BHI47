@@ -12,20 +12,28 @@ import {
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
 import {
-  SendNotificationDto,
   RegisterFcmTokenDto,
   QueryNotificationDto,
 } from './dto/notification.dto';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { RequirePermissions } from '../auth/decorators/permissions.decorator';
+import { CenterService, assertAudience } from './center.service';
+import { AudienceDto, CenterSettingsDto, ComposeDto } from './dto/center.dto';
+import type { AuthenticatedUser } from '../auth/types/authenticated-request';
+import {
+  RequireAnyPermissions,
+  RequirePermissions,
+} from '../auth/decorators/permissions.decorator';
 import { ParseObjectIdPipe } from '../../common/pipes/parse-objectid.pipe';
 import { PERMISSIONS } from '@student-portal/shared';
 
 @ApiTags('Notifications')
 @Controller()
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly center: CenterService,
+  ) {}
 
   // ─── Student Endpoints ───────────────────────────────────────────
 
@@ -144,15 +152,111 @@ export class NotificationsController {
 
   @Post('admin/notifications')
   @Roles('admin', 'staff')
-  @RequirePermissions(PERMISSIONS.NOTIFICATIONS_SEND)
-  @ApiOperation({
-    summary: 'Broadcast or target a push notification (Admin/Staff)',
-  })
-  async sendNotification(
-    @Body() dto: SendNotificationDto,
-    @CurrentUser('_id') senderId: string,
+  @RequireAnyPermissions(
+    PERMISSIONS.NOTIFICATIONS_SEND,
+    PERMISSIONS.NOTIFICATIONS_STAFF_SEND,
+  )
+  sendNotification(
+    @Body() dto: ComposeDto,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.notificationsService.sendNotification(dto, senderId);
+    return this.notificationsService.compose(dto, user);
+  }
+
+  @Post('admin/notifications/preview')
+  @Roles('admin', 'staff')
+  @RequireAnyPermissions(
+    PERMISSIONS.NOTIFICATIONS_SEND,
+    PERMISSIONS.NOTIFICATIONS_STAFF_SEND,
+  )
+  preview(@Body() dto: AudienceDto, @CurrentUser() user: AuthenticatedUser) {
+    assertAudience(user, dto);
+    return this.center.audience.preview(
+      dto,
+      user.role === 'admin' ||
+        user.permissions.includes(PERMISSIONS.NOTIFICATIONS_EMAIL_SEND),
+    );
+  }
+
+  @Get('admin/notifications/options')
+  @Roles('admin', 'staff')
+  options() {
+    return this.center.options();
+  }
+
+  @Get('admin/notifications/choices')
+  @Roles('admin', 'staff')
+  @RequireAnyPermissions(
+    PERMISSIONS.NOTIFICATIONS_SEND,
+    PERMISSIONS.NOTIFICATIONS_STAFF_SEND,
+  )
+  choices(
+    @Query('kind') kind: string,
+    @Query('search') search: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    assertAudience(user, { targetType: kind === 'staff' ? 'staff' : 'course' });
+    return this.center.audience.choices(kind === 'staff', String(search ?? ''));
+  }
+
+  @Get('admin/notifications/mail-status')
+  @Roles('admin')
+  mailStatus() {
+    return this.center.mailStatus();
+  }
+
+  @Patch('admin/notifications/settings')
+  @Roles('admin')
+  configure(@Body() dto: CenterSettingsDto, @CurrentUser('_id') actor: string) {
+    return this.center.configure(dto, actor);
+  }
+
+  @Get('admin/notifications/inbox')
+  @Roles('admin', 'staff')
+  inbox(
+    @CurrentUser('_id') id: string,
+    @Query('page') page: string,
+    @Query('read') read: string,
+  ) {
+    return this.center.inbox(id, Number(page) || 1, read === 'unread');
+  }
+
+  @Patch('admin/notifications/inbox/read-all')
+  @Roles('admin', 'staff')
+  readAllStaff(@CurrentUser('_id') id: string) {
+    return this.center.read(id);
+  }
+
+  @Patch('admin/notifications/inbox/:id/read')
+  @Roles('admin', 'staff')
+  readStaff(
+    @CurrentUser('_id') id: string,
+    @Param('id', ParseObjectIdPipe) notice: string,
+  ) {
+    return this.center.read(id, notice);
+  }
+
+  @Get('admin/notifications/stats')
+  @Roles('admin', 'staff')
+  stats(@CurrentUser() user: AuthenticatedUser) {
+    return this.center.stats(user);
+  }
+
+  @Get('admin/notifications/emails')
+  @Roles('admin', 'staff')
+  @RequirePermissions(PERMISSIONS.NOTIFICATIONS_EMAIL_READ)
+  emails(@Query('page') page: string) {
+    return this.center.mailHistory(Number(page) || 1);
+  }
+
+  @Get('admin/notifications/:id/readers')
+  @Roles('admin', 'staff')
+  @RequirePermissions(PERMISSIONS.NOTIFICATIONS_READ)
+  readers(
+    @Param('id', ParseObjectIdPipe) id: string,
+    @Query('page') page: string,
+  ) {
+    return this.center.readers(id, Number(page) || 1);
   }
 
   @Get('admin/notifications')

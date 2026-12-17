@@ -6,6 +6,7 @@ import { useParams, usePathname } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import {
+  Bell,
   Award,
   BookOpen,
   BookOpenCheck,
@@ -82,6 +83,9 @@ export default function AdminSidebar() {
       key: "dashboard",
       href: `/${locale}/admin`,
       icon: <LayoutDashboard className="h-5 w-5" />,
+    },
+    {
+      key:"notifications",href:`/${locale}/admin/notifications`,icon:<Bell className="size-5"/>,
     },
     {
       key: "attendance",

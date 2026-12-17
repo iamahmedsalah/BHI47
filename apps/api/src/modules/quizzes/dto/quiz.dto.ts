@@ -130,6 +130,8 @@ export class QuizQuestionDto {
 }
 
 export class CreateQuizDto {
+  @IsOptional() @IsBoolean() emailOnStart?: boolean;
+  @IsOptional() @IsIn(['ar', 'en']) notificationLanguage?: string;
   @ApiPropertyOptional({ type: QuizQuestionMarkDefaultsDto })
   @ValidateIf((_, value) => value !== undefined)
   @IsObject()
@@ -265,6 +267,10 @@ export class CreateQuizDto {
 }
 
 export class UpdateQuizDto {
+  @IsOptional() @IsBoolean() emailOnStart?: boolean;
+  @IsOptional() @IsIn(['ar', 'en']) notificationLanguage?: string;
+  @IsOptional() @IsString() academicYear?: string;
+  @IsOptional() @IsIn(['first', 'second', 'summer']) semester?: string;
   @ApiPropertyOptional({ type: QuizQuestionMarkDefaultsDto })
   @ValidateIf((_, value) => value !== undefined)
   @IsObject()

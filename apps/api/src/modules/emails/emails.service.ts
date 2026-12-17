@@ -14,6 +14,7 @@ import {
 import { SendEmailDto, QueryEmailLogDto } from './dto/email.dto';
 import { EmailLog, EmailLogDocument } from './schemas/email-log.schema';
 import { brandedEmailSender } from './templates/email-content';
+import { notificationRoute, type SmtpConnection } from './notification-mail';
 
 interface EmailJob {
   emailLogId: string;
@@ -39,6 +40,19 @@ type SmtpCode = 220 | 221 | 235 | 250 | 334 | 354;
 
 @Injectable()
 export class EmailsService {
+  private readonly noticeRoute = notificationRoute(process.env);
+  private readonly noticeResend =
+    this.noticeRoute?.provider === 'resend'
+      ? new Resend(this.noticeRoute.apiKey)
+      : undefined;
+
+  notificationIdentity() {
+    return {
+      provider: this.noticeRoute?.provider ?? null,
+      from: this.noticeRoute?.from ?? null,
+    };
+  }
+
   private readonly resend?: Resend;
   private readonly fromEmail = brandedEmailSender(
     process.env.SMTP_FROM_EMAIL ||
@@ -62,7 +76,9 @@ export class EmailsService {
     }
   }
 
-  registerQueueWorker() {
+  private checkNotice?: (log: EmailLog) => Promise<boolean>;
+  registerQueueWorker(checkNotice?: (log: EmailLog) => Promise<boolean>) {
+    this.checkNotice = checkNotice;
     this.queueService.registerWorker<QueuedEmail>('emails', (job) =>
       this.processDelivery(job.data),
     );
@@ -104,9 +120,15 @@ export class EmailsService {
       .select('_id')
       .sort({ _id: 1 })
       .maxTimeMS(2000)
-      .limit(20)
+      .limit(200)
       .lean();
-    for (const log of pending) await this.enqueueDelivery(String(log._id));
+    for (let i = 0; i < pending.length; i += 10) {
+      await Promise.all(
+        pending
+          .slice(i, i + 10)
+          .map((log) => this.enqueueDelivery(String(log._id))),
+      );
+    }
     return pending.length;
   }
 
@@ -137,6 +159,16 @@ export class EmailsService {
       .select('+deliveryExpiresAt')
       .lean();
     if (!log || log.status === 'sent' || log.status === 'skipped') return;
+    if (log.noticeSource && !(await this.checkNotice?.(log))) {
+      await this.emailLogModel.updateOne(
+        { _id: log._id, status: { $ne: 'sent' } },
+        {
+          $set: { status: 'skipped', error: 'Notification no longer eligible' },
+          $unset: { dispatchPending: 1 },
+        },
+      );
+      return;
+    }
     const expiresAt =
       log.deliveryExpiresAt ??
       (['password_reset_otp', 'google_linking_otp'].includes(log.event)
@@ -152,19 +184,22 @@ export class EmailsService {
       );
       return;
     }
-    await this.deliverEmail({
-      to: log.to,
-      subject: log.subject,
-      text: log.text,
-      html: log.html,
-      from: log.from,
-      replyTo: log.replyTo,
-      ...('version' in data ? {} : data),
-      emailLogId: data.emailLogId,
-      idempotencyKey:
-        ('idempotencyKey' in data ? data.idempotencyKey : undefined) ??
-        `email-${data.emailLogId}`,
-    });
+    await this.deliverEmail(
+      {
+        to: log.to,
+        subject: log.subject,
+        text: log.text,
+        html: log.html,
+        from: log.from,
+        replyTo: log.replyTo,
+        ...('version' in data || log.noticeSource ? {} : data),
+        emailLogId: data.emailLogId,
+        idempotencyKey:
+          ('idempotencyKey' in data ? data.idempotencyKey : undefined) ??
+          `email-${data.emailLogId}`,
+      },
+      !!log.noticeSource,
+    );
   }
 
   async list(query: QueryEmailLogDto) {
@@ -235,15 +270,35 @@ export class EmailsService {
     });
   }
 
-  private async deliverEmail(data: EmailJob) {
+  private async deliverNotice(data: EmailJob) {
+    const route = this.noticeRoute;
+    if (!route)
+      throw new Error('Notification email provider is not configured');
+    const message = { ...data, from: route.from, replyTo: undefined };
+    if (route.provider === 'smtp')
+      return this.deliverWithSmtp(message, route.smtp);
+    if (!this.noticeResend)
+      throw new Error('Notification Resend client unavailable');
+    return this.deliverWithResend(message, this.noticeResend);
+  }
+
+  private async deliverEmail(data: EmailJob, notice = false) {
     try {
-      const providerId = this.isSmtpConfigured()
-        ? await this.deliverWithSmtp(data)
-        : await this.deliverWithResend(data);
+      const providerId = notice
+        ? await this.deliverNotice(data)
+        : this.isSmtpConfigured()
+          ? await this.deliverWithSmtp(data)
+          : await this.deliverWithResend(data);
 
       await this.emailLogModel.findByIdAndUpdate(data.emailLogId, {
         $set: {
           status: providerId === 'simulation' ? 'skipped' : 'sent',
+          ...(notice
+            ? {
+                from: this.noticeRoute?.from,
+                provider: this.noticeRoute?.provider,
+              }
+            : {}),
           providerId,
           sentAt: new Date(),
         },
@@ -269,8 +324,8 @@ export class EmailsService {
     }
   }
 
-  private async deliverWithResend(data: EmailJob) {
-    if (!this.resend) {
+  private async deliverWithResend(data: EmailJob, client = this.resend) {
+    if (!client) {
       console.log('Email delivery skipped: provider not configured');
       return 'simulation';
     }
@@ -290,7 +345,7 @@ export class EmailsService {
           text: data.text || '',
         };
 
-    const response = await this.resend.emails.send(
+    const response = await client.emails.send(
       { ...payload, ...(data.replyTo ? { replyTo: data.replyTo } : {}) },
       data.idempotencyKey ? { idempotencyKey: data.idempotencyKey } : undefined,
     );
@@ -302,12 +357,18 @@ export class EmailsService {
     return response.data?.id || 'resend';
   }
 
-  private async deliverWithSmtp(data: EmailJob) {
-    if (!this.smtpUser || !this.smtpPass) {
+  private async deliverWithSmtp(data: EmailJob, credentials?: SmtpConnection) {
+    const { host, port, user, pass } = credentials ?? {
+      host: this.smtpHost,
+      port: this.smtpPort,
+      user: this.smtpUser,
+      pass: this.smtpPass,
+    };
+    if (!user || !pass) {
       throw new Error('SMTP_USER and SMTP_PASS are required for SMTP delivery');
     }
 
-    const socket = await this.createSmtpSocket();
+    const socket = await this.createSmtpSocket(host, port);
     let buffer = '';
 
     const readResponse = (expected: SmtpCode[]) =>
@@ -369,8 +430,8 @@ export class EmailsService {
       await readResponse([220]);
       await sendCommand('EHLO student-portal.local', [250]);
       await sendCommand('AUTH LOGIN', [334]);
-      await sendCommand(Buffer.from(this.smtpUser).toString('base64'), [334]);
-      await sendCommand(Buffer.from(this.smtpPass).toString('base64'), [235]);
+      await sendCommand(Buffer.from(user).toString('base64'), [334]);
+      await sendCommand(Buffer.from(pass).toString('base64'), [235]);
       await sendCommand(
         `MAIL FROM:<${this.extractEmailAddress(data.from || this.fromEmail)}>`,
         [250],
@@ -382,19 +443,19 @@ export class EmailsService {
       socket.write(`${this.buildMimeMessage(data)}\r\n.\r\n`);
       await readResponse([250]);
       quit();
-      return `smtp:${this.smtpHost}`;
+      return `smtp:${host}`;
     } catch (error) {
       socket.destroy();
       throw error;
     }
   }
 
-  private createSmtpSocket() {
+  private createSmtpSocket(host: string, port: number) {
     return new Promise<TLSSocket>((resolve, reject) => {
       const socket = connectTls({
-        host: this.smtpHost,
-        port: this.smtpPort,
-        servername: this.smtpHost,
+        host,
+        port,
+        servername: host,
       });
 
       const timeout = setTimeout(() => {

@@ -35,6 +35,8 @@ interface AcademicEmail {
   studentCode: string;
   studentName: string;
   academicEmail: string;
+  confirmedAddress?:string;
+  confirmedAt?:string;
   status: 'active' | 'inactive';
 }
 
@@ -48,7 +50,7 @@ function AcademicEmailsPageContent() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const canWriteEmails = isAdmin || Boolean(user?.permissions?.includes('academicEmails.write'));
+  const canWriteEmails = isAdmin || Boolean(user?.permissions?.includes('academic_emails.write'));
   const canUploadEmails = isAdmin || Boolean(user?.permissions?.includes('uploads.import'));
 
   // Filter States
@@ -65,6 +67,7 @@ function AcademicEmailsPageContent() {
 
   // Form States
   const [academicEmail, setAcademicEmail] = useState('');
+  const [confirmAddress,setConfirmAddress]=useState(false);
   const [emailStatus, setEmailStatus] = useState<'active' | 'inactive'>('active');
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
@@ -95,6 +98,7 @@ function AcademicEmailsPageContent() {
 
   const openEditModal = (record: AcademicEmail) => {
     setSelectedRecord(record);
+    setConfirmAddress(false);
     setAcademicEmail(record.academicEmail);
     setEmailStatus(record.status);
     setFormError('');
@@ -110,6 +114,7 @@ function AcademicEmailsPageContent() {
     try {
       await api.patch(`/admin/academic-emails/${selectedRecord._id}`, {
         academicEmail,
+        confirmAddress,
         status: emailStatus,
       });
       setIsEditOpen(false);
@@ -208,6 +213,7 @@ function AcademicEmailsPageContent() {
           <div className="flex items-center gap-2">
             <Mail className="w-4 h-4 text-muted shrink-0" />
             <span className="truncate max-w-[200px] md:max-w-xs">{r.academicEmail}</span>
+            <span className="text-xs text-muted-foreground">{r.confirmedAt && r.confirmedAddress===r.academicEmail.toLowerCase() ? (locale==='ar'?'مؤكد':'Confirmed'):(locale==='ar'?'غير مؤكد':'Unconfirmed')}</span>
             <CopyButton value={r.academicEmail} successMessage={tCommon('copied')} />
           </div>
         </TableCell>
@@ -431,12 +437,13 @@ function AcademicEmailsPageContent() {
                 type="email"
                 required
                 value={academicEmail}
-                onChange={(e) => setAcademicEmail(e.target.value)}
+                onChange={(e) => {setConfirmAddress(false);setAcademicEmail(e.target.value)}}
                 className="font-mono text-sm"
                 dir="ltr"
               />
             </div>
 
+            <button type="button" role="switch" aria-checked={confirmAddress} onClick={()=>setConfirmAddress(!confirmAddress)} className="w-full rounded-squircle border border-border p-3 text-start text-sm text-foreground aria-checked:border-primary aria-checked:bg-primary/10">{confirmAddress?'✓ ':''}{locale==='ar'?'أؤكد أن صندوق البريد مُفعّل لهذا الطالب':'I confirm this mailbox is active for this student'}</button>
             <div className="space-y-1">
               <label className="text-xs font-semibold text-muted">{t('status')} *</label>
               <Select

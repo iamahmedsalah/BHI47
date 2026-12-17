@@ -23,6 +23,12 @@ const CONCURRENCY = {
   'rag-ingestion': ['QUEUE_RAG_CONCURRENCY', 1],
 } as const;
 export type QueueName = keyof typeof CONCURRENCY;
+type MailWorkerStatus = {
+  provider: 'resend' | 'smtp' | null;
+  from: string | null;
+  healthy: boolean;
+  timestamp: number;
+};
 export const queueNames = Object.keys(CONCURRENCY) as QueueName[];
 
 export interface QueueBacklog {
@@ -194,6 +200,62 @@ export class QueueService implements OnApplicationShutdown {
         { PX: 90000 },
       );
     });
+  }
+
+  // This short-lived readiness signal is independent of optional Redis metrics.
+  private get mailWorkerKey() {
+    return heartbeatKey('notification-mail') + (this.isolation.prefix ?? '');
+  }
+
+  async publishMailWorker({
+    provider,
+    from,
+    healthy,
+    timestamp,
+  }: MailWorkerStatus) {
+    const queue = this.getQueue('emails');
+    await this.withDeadline(async () => {
+      const client = await queue.getBackend().client;
+      await client.set(
+        this.mailWorkerKey,
+        JSON.stringify({ provider, from, healthy, timestamp }),
+        { PX: 60_000 },
+      );
+    });
+  }
+
+  async mailWorkerStatus() {
+    const unavailable = { state: 'redis_unavailable', ready: false } as const;
+    if (!this.connection) return unavailable;
+    try {
+      const queue = this.getQueue('emails');
+      const raw = await this.withDeadline(async () => {
+        const client = await queue.getBackend().client;
+        return client.get(this.mailWorkerKey);
+      });
+      if (!raw) return { state: 'offline', ready: false } as const;
+      const { provider, from, healthy, timestamp } = JSON.parse(
+        raw,
+      ) as MailWorkerStatus;
+      if (!Number.isFinite(timestamp) || Date.now() - timestamp >= 60_000)
+        return { state: 'offline', ready: false } as const;
+      const configured =
+        (provider === 'smtp' || provider === 'resend') && !!from;
+      const state = !healthy
+        ? 'unhealthy'
+        : configured
+          ? 'configured'
+          : 'unconfigured';
+      return {
+        state,
+        ready: state === 'configured',
+        provider,
+        from,
+        timestamp,
+      };
+    } catch {
+      return unavailable;
+    }
   }
 
   getQuizBacklog() {

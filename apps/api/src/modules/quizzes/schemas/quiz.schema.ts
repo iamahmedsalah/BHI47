@@ -149,6 +149,11 @@ export class Quiz {
   @Prop({ default: false })
   isPublished!: boolean;
 
+  @Prop({ default: false }) emailOnStart!: boolean;
+  @Prop() emailHandledAt?: Date;
+  @Prop() emailExcluded?: number;
+  @Prop() notificationLanguage?: string;
+
   @Prop({ default: true })
   allowReview!: boolean;
 
@@ -178,6 +183,12 @@ export class Quiz {
 }
 
 export const QuizSchema = SchemaFactory.createForClass(Quiz);
+QuizSchema.index({
+  emailOnStart: 1,
+  isPublished: 1,
+  emailHandledAt: 1,
+  startsAt: 1,
+});
 QuizSchema.index({ courseId: 1, isPublished: 1 });
 QuizSchema.index({ courseId: 1, isPublished: 1, createdAt: -1 });
 QuizSchema.index({ courseId: 1, isPublished: 1, startsAt: 1, endsAt: 1 });

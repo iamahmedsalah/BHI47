@@ -26,6 +26,9 @@ export class EmailLog {
   @Prop()
   eventKey?: string;
 
+  @Prop({ type: Types.ObjectId }) noticeStudent?: Types.ObjectId;
+  @Prop({ type: Types.ObjectId }) noticeSource?: Types.ObjectId;
+
   @Prop()
   from?: string;
 
@@ -41,6 +44,9 @@ export class EmailLog {
 
   @Prop()
   providerId?: string;
+
+  @Prop({ enum: ['resend', 'smtp'] })
+  provider?: string;
 
   @Prop()
   error?: string;
@@ -63,6 +69,7 @@ export class EmailLog {
 
 export const EmailLogSchema = SchemaFactory.createForClass(EmailLog);
 
+EmailLogSchema.index({ noticeSource: 1, status: 1 });
 EmailLogSchema.index({ event: 1 });
 EmailLogSchema.index({ status: 1 });
 EmailLogSchema.index({ createdAt: -1 });

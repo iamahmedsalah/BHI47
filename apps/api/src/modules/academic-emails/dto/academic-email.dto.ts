@@ -1,7 +1,14 @@
-import { IsString, IsEnum, IsOptional, IsEmail } from 'class-validator';
+import {
+  IsBoolean,
+  IsString,
+  IsEnum,
+  IsOptional,
+  IsEmail,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class UpdateAcademicEmailDto {
+  @IsOptional() @IsBoolean() confirmAddress?: boolean;
   @ApiPropertyOptional({ example: 'student@institute.edu.eg' })
   @IsOptional()
   @IsEmail()

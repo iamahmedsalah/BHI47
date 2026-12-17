@@ -74,6 +74,9 @@ export class AcademicEmailImporter implements Importer {
         studentId: student._id,
         studentCode,
         studentName: student.name,
+        confirmedSource: 'import',
+        confirmedAt: new Date(),
+        confirmedAddress: String(row.academicEmail).trim().toLowerCase(),
         academicEmail: String(row.academicEmail).trim().toLowerCase(),
         status:
           typeof row.status === 'string' && row.status ? row.status : 'active',

@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import type { Job } from 'bullmq';
 import { QueueUnavailableError } from '../../core/queues/queue.service';
 import { EmailsService } from './emails.service';
+import { notificationRoute } from './notification-mail';
 
 describe('Durable email dispatch', () => {
   function setup() {
@@ -50,8 +51,91 @@ describe('Durable email dispatch', () => {
     Object.defineProperty(service, 'resend', { value: { emails: { send } } });
     Object.defineProperty(service, 'smtpUser', { value: undefined });
     Object.defineProperty(service, 'smtpPass', { value: undefined });
-    return { service, log, save, model, add, queues, processors, send };
+    return { service, log, saved, save, model, add, queues, processors, send };
   }
+
+  it('never borrows OTP credentials or a placeholder sender for student mail', () => {
+    const env = {
+      SMTP_USER: 'legacy',
+      SMTP_PASS: 'legacy',
+      RESEND_API_KEY: 'legacy',
+      NOTIFICATION_EMAIL_PROVIDER: 'resend',
+      NOTIFICATION_EMAIL_FROM: 'notify@campus.edu',
+    };
+    expect(notificationRoute(env)).toBeNull();
+    expect(
+      notificationRoute({
+        ...env,
+        NOTIFICATION_RESEND_API_KEY: 'key',
+        NOTIFICATION_EMAIL_FROM: 'your-gmail@gmail.com',
+      }),
+    ).toBeNull();
+    expect(
+      notificationRoute({
+        ...env,
+        NOTIFICATION_EMAIL_PROVIDER: 'smtp',
+        NOTIFICATION_SMTP_USER: 'user',
+        NOTIFICATION_SMTP_PASS: 'pass',
+        NOTIFICATION_SMTP_HOST: 'smtp.campus.edu',
+      }),
+    ).toMatchObject({ provider: 'smtp', smtp: { port: 465, user: 'user' } });
+  });
+
+  it('fails closed when a queued notice has no configured route', async () => {
+    const { service, saved, processors, send, model } = setup();
+    Object.assign(saved, { noticeSource: new Types.ObjectId() });
+    Object.defineProperty(service, 'noticeRoute', { value: null });
+    service.registerQueueWorker(async () => true);
+    await expect(
+      processors[0]({ data: { emailLogId: String(saved._id), version: 1 } }),
+    ).rejects.toThrow('not configured');
+    expect(send).not.toHaveBeenCalled();
+    expect(model.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        $set: expect.objectContaining({ status: 'failed' }),
+      }),
+    );
+  });
+
+  it('uses only the dedicated identity, logs it and publishes no credentials', async () => {
+    const { service, saved, processors, send, model } = setup();
+    const noticeSend = jest
+      .fn()
+      .mockResolvedValue({ data: { id: 'notice-id' } });
+    Object.assign(saved, {
+      noticeSource: new Types.ObjectId(),
+      from: 'old@campus.edu',
+    });
+    const route = notificationRoute({
+      NOTIFICATION_EMAIL_PROVIDER: 'resend',
+      NOTIFICATION_RESEND_API_KEY: 'private-key',
+      NOTIFICATION_EMAIL_FROM: 'notify@campus.edu',
+      NOTIFICATION_EMAIL_NAME: 'Campus',
+    });
+    Object.defineProperty(service, 'noticeRoute', { value: route });
+    Object.defineProperty(service, 'noticeResend', {
+      value: { emails: { send: noticeSend } },
+    });
+    const identity = {
+      provider: 'resend',
+      from: '"Campus" <notify@campus.edu>',
+    };
+    expect(service.notificationIdentity()).toEqual(identity);
+    service.registerQueueWorker(async () => true);
+    await processors[0]({
+      data: { emailLogId: String(saved._id), version: 1 },
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(noticeSend).toHaveBeenCalledWith(
+      expect.objectContaining({ from: identity.from, to: saved.to }),
+      expect.anything(),
+    );
+    expect(model.findByIdAndUpdate).toHaveBeenCalledWith(
+      String(saved._id),
+      expect.objectContaining({ $set: expect.objectContaining(identity) }),
+    );
+  });
 
   it('persists an intent before an unconfirmed enqueue and returns pending', async () => {
     const { service, log, save, model, add, queues, send } = setup();

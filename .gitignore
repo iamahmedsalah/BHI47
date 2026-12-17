@@ -66,6 +66,7 @@ build_import_files.mjs
 
 # Complaint email rollout and reproducible template previews.
 !/docs/complaint-reply-emails.md
+!/docs/notification-mail.md
 !/scripts/ensure-complaint-email-indexes.cjs
 !/scripts/preview-transactional-emails.cjs
 !/docs/portal-fixes-domain-setup.md

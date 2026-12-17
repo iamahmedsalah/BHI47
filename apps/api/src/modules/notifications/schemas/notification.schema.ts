@@ -17,10 +17,20 @@ export class Notification {
   @Prop({
     type: String,
     required: true,
-    enum: ['all', 'level', 'student'],
+    enum: ['all', 'level', 'student', 'course'],
     default: 'all',
   })
-  targetType!: 'all' | 'level' | 'student';
+  targetType!: 'all' | 'level' | 'student' | 'course';
+
+  @Prop({ type: [Types.ObjectId], default: undefined, select: false })
+  recipients?: Types.ObjectId[];
+  @Prop({ type: [String], default: undefined })
+  channels?: string[];
+  @Prop() eventKey?: string;
+  @Prop() emailPending?: boolean;
+  @Prop() audienceCount?: number;
+  @Prop() emailExcluded?: number;
+  @Prop() courseLabel?: string;
 
   @Prop()
   targetLevel?: string; // 1, 2, 3, 4
@@ -90,6 +100,9 @@ export class Notification {
 
 export const NotificationSchema = SchemaFactory.createForClass(Notification);
 
+NotificationSchema.index({ eventKey: 1 }, { unique: true, sparse: true });
+NotificationSchema.index({ recipients: 1, createdAt: -1 });
+NotificationSchema.index({ emailPending: 1 }, { sparse: true });
 NotificationSchema.index({ targetType: 1 });
 NotificationSchema.index({ targetType: 1, createdAt: -1 });
 NotificationSchema.index({ targetType: 1, targetLevel: 1, createdAt: -1 });

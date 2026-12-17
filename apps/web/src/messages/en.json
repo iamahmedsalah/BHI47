@@ -443,6 +443,7 @@
     "signInFailed": "Passkey sign-in failed. Make sure this passkey is registered to your account, then try again or sign in with your password."
   },
   "nav": {
+    "notifications": "Notification center",
     "security": "Account security",
     "navigation": "Navigation",
     "openNavigation": "Open navigation",
@@ -846,8 +847,8 @@
     "downloadReport": "Download"
   },
   "notifications": {
-    "title": "FCM Push Notifications",
-    "subtitle": "Broadcast urgent announcements, academic notices, and push notifications to students.",
+    "title": "Notification center",
+    "subtitle": "Manage alerts, staff notices and academic email",
     "addNotification": "Send Alert Notification",
     "notificationTitle": "Notification Title",
     "notificationBody": "Notification Body Text",
@@ -1250,6 +1251,9 @@
         "emails_read": "View sent email history",
         "emails_send": "Send email",
         "notifications_read": "View notification history",
+        "notifications_staff_send": "Send staff notices",
+        "notifications_email_send": "Send student notification emails",
+        "notifications_email_read": "View notification email history",
         "notifications_send": "Send notifications",
         "faqs_read": "View FAQ management",
         "faqs_write": "Create, update, and delete FAQs",

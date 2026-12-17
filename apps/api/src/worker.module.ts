@@ -15,6 +15,7 @@ import { ControlCourseworkService } from './modules/control/services/control-cou
 import { EmailsModule } from './modules/emails/emails.module';
 import { EmailsService } from './modules/emails/emails.service';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { CenterService } from './modules/notifications/center.service';
 import { NotificationsService } from './modules/notifications/notifications.service';
 import { QuizzesModule } from './modules/quizzes/quizzes.module';
 import { RealtimeBusModule } from './core/realtime/realtime-bus.module';
@@ -45,6 +46,8 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
   private readonly role = process.env.WORKER_ROLE ?? 'all';
   private timer?: ReturnType<typeof setInterval>;
   private tick?: Promise<void>;
+  private notificationTick?: Promise<void>;
+  private scheduleHealthy = false;
   private controlTick?: Promise<void>;
   private courseworkTick?: Promise<void>;
   private quizTick?: Promise<void>;
@@ -57,6 +60,7 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
     private readonly queues: QueueService,
     private readonly emails: EmailsService,
     private readonly notifications: NotificationsService,
+    private readonly center: CenterService,
     private readonly quizzes: QuizzesService,
     private readonly grades: GradesService,
     private readonly coursework: ControlCourseworkService,
@@ -67,7 +71,7 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
       throw new Error('Invalid WORKER_ROLE');
     if (this.role !== 'general') this.quizzes.registerQueueWorker();
     if (this.role !== 'quiz') {
-      this.emails.registerQueueWorker();
+      this.emails.registerQueueWorker((log) => this.center.mayDeliver(log));
       this.notifications.registerQueueWorker();
       this.queues.registerWorker(
         RAG_INGESTION_QUEUE,
@@ -89,6 +93,18 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
         });
         return;
       }
+      this.notificationTick ??= this.center
+        .dispatchDue()
+        .then(() => {
+          this.scheduleHealthy = true;
+        })
+        .catch(() => {
+          this.scheduleHealthy = false;
+          this.logger.warn('Notification email scheduling failed, will retry');
+        })
+        .finally(() => {
+          this.notificationTick = undefined;
+        });
       if (!this.quizImageTick && Date.now() >= this.nextImageCleanup) {
         this.nextImageCleanup = Date.now() + 3_600_000;
         this.quizImageTick = this.quizzes
@@ -128,6 +144,7 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
     await Promise.all([
       this.tick,
       this.controlTick,
+      this.notificationTick,
       this.courseworkTick,
       this.quizTick,
       this.quizImageTick,
@@ -181,6 +198,21 @@ export class WorkerModule implements OnModuleInit, OnModuleDestroy {
       const temporary = `${path}.${process.pid}.tmp`;
       await writeFile(temporary, JSON.stringify(status), { mode: 0o600 });
       await rename(temporary, path);
+      if (this.role !== 'quiz') {
+        await this.queues
+          .publishMailWorker({
+            ...this.emails.notificationIdentity(),
+            healthy:
+              this.scheduleHealthy &&
+              emails.status === 'fulfilled' &&
+              queues.status === 'fulfilled' &&
+              queues.value.some((q) => q.name === 'emails' && q.ready),
+            timestamp: status.timestamp,
+          })
+          .catch(() =>
+            this.logger.warn('Notification mail heartbeat unavailable'),
+          );
+      }
       await this.queues
         .heartbeat(this.role, status.healthy, status.timestamp)
         .catch(() => this.logger.warn('Redis heartbeat unavailable'));

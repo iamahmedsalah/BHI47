@@ -116,9 +116,8 @@ const ADMIN_ROUTE_RULES: AdminRouteRule[] = [
   },
   {
     pattern: /^\/[^/]+\/admin\/notifications/,
-    permission: PERMISSIONS.NOTIFICATIONS_READ,
-    nameAr: 'إدارة الإشعارات الفورية',
-    nameEn: 'FCM Push Notifications',
+    nameAr:'مركز الإشعارات',
+    nameEn:'Notification center',
   },
   {
     pattern: /^\/[^/]+\/admin\/staff/,

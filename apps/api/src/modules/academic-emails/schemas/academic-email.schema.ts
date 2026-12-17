@@ -30,6 +30,15 @@ export class AcademicEmail {
 
   @Prop({ type: Types.ObjectId, ref: 'User' })
   lastUpdatedBy?: Types.ObjectId;
+
+  @Prop({ enum: ['import', 'admin'] })
+  confirmedSource?: string;
+
+  @Prop()
+  confirmedAt?: Date;
+
+  @Prop()
+  confirmedAddress?: string;
 }
 
 export const AcademicEmailSchema = SchemaFactory.createForClass(AcademicEmail);

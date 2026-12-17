@@ -371,6 +371,7 @@ export class QuizzesService {
       throw new ForbiddenException('Course is outside your assigned scope');
     }
 
+    await this.validateNotificationOptions(dto);
     if (dto.presentationVersion === 2)
       return this.createBuilderDraft(user, dto, course);
     if (dto.questionMarkDefaults !== undefined)
@@ -856,7 +857,7 @@ export class QuizzesService {
       this.quizModel
         .find(filter)
         .select(
-          '_id title titleAr description courseId courseCode courseName courseNameAr courseNameEn creatorId creatorName isPublished durationMinutes totalMarks passingMarks startsAt endsAt allowReview allowResume publishResults resultsReleaseMode reviewReleaseMode randomizeQuestions mcqCount trueFalseCount presentationVersion publishedAt revision attemptAdmissionVersion deliveryQuotas questions createdAt updatedAt',
+          '_id title titleAr description courseId courseCode courseName courseNameAr courseNameEn creatorId creatorName isPublished emailOnStart emailHandledAt notificationLanguage academicYear semester durationMinutes totalMarks passingMarks startsAt endsAt allowReview allowResume publishResults resultsReleaseMode reviewReleaseMode randomizeQuestions mcqCount trueFalseCount presentationVersion publishedAt revision attemptAdmissionVersion deliveryQuotas questions createdAt updatedAt',
         )
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -1141,6 +1142,7 @@ export class QuizzesService {
 
     await this.managementCourse(quiz, user, true);
 
+    await this.validateNotificationOptions(dto, quiz);
     if (quiz.presentationVersion === 2) {
       const updated = await this.updateBuilderDraft(quiz, user, dto);
       return this.afterQuizUpdate(quiz, updated, user);
@@ -3262,6 +3264,45 @@ export class QuizzesService {
     return this.quizImages.open(String(quiz.courseId), imageId);
   }
 
+  private async validateNotificationOptions(
+    input: CreateQuizDto | UpdateQuizDto,
+    existing?: QuizDocument,
+  ) {
+    const year = input.academicYear ?? existing?.academicYear;
+    const semester = input.semester ?? existing?.semester;
+    if (input.emailOnStart === true && !existing?.emailOnStart) {
+      const settings = await this.notificationsService.center.config();
+      if (!settings.enabled || !settings.quiz)
+        throw new BadRequestException('Quiz email is disabled');
+      if (
+        existing?.isPublished &&
+        (!existing.startsAt || existing.startsAt <= new Date())
+      )
+        throw new BadRequestException('Quiz already started');
+    }
+    if (
+      input.emailOnStart ||
+      (input.isPublished &&
+        existing?.emailOnStart &&
+        input.emailOnStart !== false)
+    ) {
+      if (
+        !year ||
+        !/^\d{4}-\d{4}$/.test(year) ||
+        !semester ||
+        !['first', 'second', 'summer'].includes(semester)
+      )
+        throw new BadRequestException('Choose an academic year and semester');
+    }
+    if (
+      existing?.isPublished &&
+      ((input.academicYear !== undefined &&
+        input.academicYear !== existing.academicYear) ||
+        (input.semester !== undefined && input.semester !== existing.semester))
+    )
+      throw new BadRequestException('Cannot change a published term');
+  }
+
   private async sendQuizNotification(
     quiz: QuizDocument,
     course: CourseDocument,
@@ -3270,29 +3311,43 @@ export class QuizzesService {
     try {
       const courseNameAr = course.nameAr || course.name;
       const courseNameEn = course.nameEn || course.name;
-      const targetLevel = course.level ? String(course.level) : undefined;
-      const titleAr = 'اختبار جديد متاح';
-      const titleEn = 'New Quiz Available';
-      const bodyAr = `تم إتاحة اختبار جديد لمقرر ${courseNameAr} (${course.code}): ${quiz.title}`;
-      const bodyEn = `A new quiz is available for ${courseNameEn} (${course.code}): ${quiz.title}`;
-
-      await this.notificationsService.sendNotification(
+      // Older clients omitted the term. Never infer recipients from the level.
+      if (!quiz.academicYear || !quiz.semester) return;
+      const titleAr = 'تم نشر اختبار جديد';
+      const titleEn = 'New quiz published';
+      const format = (locale: string) =>
+        quiz.startsAt
+          ? ' · ' +
+            quiz.startsAt.toLocaleString(locale, { timeZone: 'Africa/Cairo' })
+          : '';
+      const bodyAr =
+        courseNameAr +
+        ' (' +
+        course.code +
+        ') · ' +
+        (quiz.titleAr || quiz.title) +
+        format('ar-EG');
+      const bodyEn =
+        courseNameEn +
+        ' (' +
+        course.code +
+        ') · ' +
+        quiz.title +
+        format('en-GB');
+      const quizId = String(quiz._id),
+        courseId = String(course._id);
+      await this.notificationsService.publishQuiz(
         {
-          targetType: targetLevel ? 'level' : 'all',
-          targetLevel,
-          title: `${titleAr} | ${titleEn}`,
-          body: `${bodyAr}\n${bodyEn}`,
-          meta: {
-            type: 'quiz',
-            quizId: String(quiz._id),
-            courseId: String(course._id),
-            titleAr,
-            titleEn,
-            bodyAr,
-            bodyEn,
-          },
+          targetType: 'course',
+          academicYear: quiz.academicYear,
+          semester: quiz.semester,
+          courseId,
+          title: titleAr + ' | ' + titleEn,
+          body: bodyAr + '\n' + bodyEn,
         },
         String(senderId),
+        quizId,
+        { type: 'quiz', quizId, courseId, titleAr, titleEn, bodyAr, bodyEn },
       );
     } catch (err) {
       console.error('Failed to send quiz notification:', err);

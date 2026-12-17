@@ -1,19 +1,23 @@
 import api, { PaginatedResponse } from '@/lib/api';
 
-export type NotificationTarget = 'all' | 'level' | 'student';
+export type NotificationTarget = 'all' | 'level' | 'student' | 'course';
 
 export interface NotificationLog {
   _id: string;
   title: string;
   body: string;
   targetType: NotificationTarget;
+  channels?:string[];
+  audienceCount?:number;
+  emailExcluded?:number;
+  courseLabel?:string;
   targetLevel?: string;
   targetStudentId?: {
     _id?: string;
     name?: string;
     studentCode?: string;
   };
-  meta?: { sendWhatsApp?: boolean; deliveryChannel?: string; controlReleaseId?: string };
+  meta?: {type?:string; sendWhatsApp?: boolean; deliveryChannel?: string; controlReleaseId?: string };
   sentBy?: {
     name: string;
     email: string;

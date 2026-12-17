@@ -1,4 +1,5 @@
 'use client';
+import {QuizNoticeOptions} from '@/components/admin/notification-controls';
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -39,9 +40,10 @@ import { ExcelImportPreview, QuestionBankPicker } from './question-sources';
 const TYPES = ['mcq', 'true_false'] as const;
 const DEFAULT_QUESTION_MARKS: QuizQuestionMarkDefaults = { mcq: 1, true_false: 1 };
 const MAX_DELIVERED_QUESTIONS = 50;
-const RELEASE_FIELDS = ['resultsReleaseMode', 'reviewReleaseMode', 'publishResults', 'allowReview'] as const;
+const RELEASE_FIELDS = ['resultsReleaseMode', 'reviewReleaseMode', 'publishResults', 'allowReview','emailOnStart'] as const;
 
 type BuilderDraft = {
+  academicYear?:string;semester?:string;emailOnStart:boolean;
   courseId: string; title: string; description: string; questions: QuizQuestion[];
   startsAt: string; endsAt: string; durationMinutes: number; allowResume: boolean;
   randomizeQuestions: boolean; deliveryQuotas: QuizDeliveryQuota[];
@@ -64,7 +66,7 @@ function withDrawCount(quotas: QuizDeliveryQuota[], type: QuizQuestion['type'], 
 
 function releaseSettings(draft: BuilderDraft): ReleaseSettings {
   const { resultsReleaseMode, reviewReleaseMode, publishResults, allowReview } = draft;
-  return { resultsReleaseMode, reviewReleaseMode, publishResults, allowReview };
+  return { resultsReleaseMode, reviewReleaseMode, publishResults, allowReview,emailOnStart:draft.emailOnStart };
 }
 
 function releasePatch(settings: ReleaseSettings, fields: readonly ReleaseField[]) {
@@ -84,6 +86,7 @@ function makeDraft(courseId: string, quiz?: QuizItem): BuilderDraft {
   const defaultStart = new Date(Date.now() + 15 * 60_000);
   const defaultEnd = new Date(Date.now() + 24 * 60 * 60_000);
   return {
+    academicYear:quiz?.academicYear,semester:quiz?.semester,emailOnStart:quiz?.emailOnStart??false,
     courseId: quiz?.courseId ?? courseId, title: quiz?.title ?? '', description: quiz?.description ?? '',
     questions: quiz?.questions ?? [],
     startsAt: toCairoDateTimeLocal(quiz ? quiz.startsAt : defaultStart),
@@ -444,6 +447,9 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
       goToIssue({ step: 1, target: `question-points-${invalidMarks.id}`, message: issueMessages['question-points'], questionId: invalidMarks.id });
       return;
     }
+    if(publish&&(!draft.academicYear||!draft.semester)){
+      setStep(3);setError(label('Choose the year and semester for the quiz recipients.','اختر السنة والفصل الدراسي لطلاب الاختبار.'));return;
+    }
     if (publish && warnings.length) {
       setError(warnings[0].message);
       goToIssue(warnings[0]);
@@ -459,7 +465,7 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
     setError('');
     const release = releaseSettings(draft);
     const payload: QuizDraftPayload = locked ? release : {
-      ...draft, ...release, startsAt, endsAt, durationMinutes: draft.durationMinutes || 15,
+      ...draft, ...release, notificationLanguage:isAr?'ar':'en', startsAt, endsAt, durationMinutes: draft.durationMinutes || 15,
     };
     try {
       let saved = server;
@@ -536,7 +542,7 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
   }
 
   return (
-    <section dir={isAr ? 'rtl' : 'ltr'} className={`mx-auto max-w-7xl space-y-5 ${summaryOpen
+    <section dir={isAr ? 'rtl' : 'ltr'} className={`quiz-publish-screen mx-auto max-w-7xl space-y-5 ${summaryOpen
       ? 'pb-[calc(5rem_+_min(18rem,45dvh)_+_env(safe-area-inset-bottom))]'
       : 'pb-[calc(5rem_+_env(safe-area-inset-bottom))]'}`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -590,6 +596,7 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
         <h3 id="release-conflict-title" className="font-semibold">{label('Release settings changed in another session', 'إعدادات الإعلان اتغيّرت من جلسة تانية')}</h3>
         {releaseConflict.fields.map((field) => {
           const titles = {
+            emailOnStart:label('Email at quiz start','البريد عند بداية الاختبار'),
             resultsReleaseMode: label('Grade release mode', 'طريقة إعلان الدرجات'), reviewReleaseMode: label('Answer review mode', 'طريقة إتاحة مراجعة الإجابات'),
             publishResults: label('Release grades', 'إعلان الدرجات'), allowReview: label('Allow answer review', 'إتاحة مراجعة الإجابات'),
           };
@@ -803,6 +810,7 @@ function BuilderForm({ quiz, userId, isAdmin, initialCourseId, courses, workspac
                 onPublishResults={(publishResults) => change({ publishResults })} />
             </div>}
             {step === 3 && <div className="space-y-4">
+              <QuizNoticeOptions value={{...draft,emailHandledAt:server?.emailHandledAt}} change={change} locked={locked}/>
               <div><h2 className="text-xl font-semibold">{draft.title || label('Untitled quiz', 'اختبار بدون عنوان')}</h2>
                 <p className="text-sm text-muted-foreground">{course?.code ?? quiz?.courseCode} · {draft.durationMinutes} {label('minutes', 'دقيقة')}</p>
                 {draft.description && <p className="mt-2 text-sm">{draft.description}</p>}

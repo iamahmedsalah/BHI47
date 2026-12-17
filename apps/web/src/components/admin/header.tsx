@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '@/lib/api';
 import { controlKeys } from '@/features/control/api';
+import {StaffInbox,useInbox} from './notification-controls';
 import { StudentNotificationHistory } from './student-notification-history';
 import {
   Sheet,
@@ -49,7 +50,7 @@ export default function AdminHeader() {
   const allowed = (permission: string) =>
     user?.role === 'admin' || Boolean(user?.permissions?.includes(permission));
   const canReadNotifications = allowed(PERMISSIONS.NOTIFICATIONS_READ);
-  const canSendNotifications = allowed(PERMISSIONS.NOTIFICATIONS_SEND);
+  const canSendNotifications = allowed(PERMISSIONS.NOTIFICATIONS_SEND)||allowed(PERMISSIONS.NOTIFICATIONS_STAFF_SEND);
   const canReadPetitions =
     allowed(PERMISSIONS.CONTROL_ACCESS) &&
     (allowed(PERMISSIONS.CONTROL_PETITIONS_CREATE) ||
@@ -66,7 +67,7 @@ export default function AdminHeader() {
   const isAr = locale === 'ar';
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'unread'>('unread');
-  const [category, setCategory] = useState<'all' | 'petitions' | 'uploads'>(
+  const [category, setCategory] = useState<'all' | 'petitions' | 'uploads' | 'messages'>(
     'all',
   );
   const petitionFeed = useControlPetitionNotices({
@@ -77,15 +78,16 @@ export default function AdminHeader() {
     onOpen: setIsNotificationsOpen,
   });
   const [audience, setAudience] = useState<'staff' | 'students'>('staff');
-  const notificationBadgeCount = petitionFeed.unread;
+  const notices=useInbox(false);
+  const notificationBadgeCount = petitionFeed.unread+(notices.data?.unread||0);
   const { tasks: uploadTasks } = useMaterialUploads();
   const uploadCount = uploadTasks.filter(
     (task) => isUploadActive(task) || task.status === 'failed',
   ).length;
   const canSeeUploads =
     Boolean(uploadTasks.length) || allowed(PERMISSIONS.COURSE_MATERIALS_WRITE);
-  const showUploads = category !== 'petitions' && canSeeUploads;
-  const showPetitions = category !== 'uploads' && canReadPetitions;
+  const showUploads = (category==='all'||category==='uploads') && canSeeUploads;
+  const showPetitions = (category==='all'||category==='petitions') && canReadPetitions;
   const markAll = useMutation({
     mutationFn: () =>
       api.patch('/admin/control/petition-notifications/read-all'),
@@ -188,9 +190,9 @@ export default function AdminHeader() {
             </SheetTrigger>
             <SheetContent
               side={isAr ? 'left' : 'right'}
-              className="w-full sm:w-[28rem] bg-card border-border shadow-2xl backdrop-blur-md p-4 flex flex-col gap-3 h-full z-[100]"
+              className="notification-theme w-full sm:w-[28rem] bg-card border-border shadow-2xl backdrop-blur-md p-4 flex flex-col gap-3 h-full z-[100]"
             >
-              <SheetHeader className="px-0 py-2">
+              <SheetHeader className="shrink-0 pe-9 py-2">
                 <div className="flex items-center justify-between">
                   <SheetTitle className="text-lg font-bold text-foreground text-start flex items-center gap-2">
                     <Bell className="h-5 w-5 text-primary animate-wiggle" />
@@ -198,7 +200,7 @@ export default function AdminHeader() {
                   </SheetTitle>
                   {canSendNotifications && (
                     <Link
-                      href={`/${locale}/admin/notifications`}
+                      href={`/${locale}/admin/notifications?compose=1`}
                       onClick={() => setIsNotificationsOpen(false)}
                       className="text-[11px] font-semibold text-primary hover:underline flex items-center gap-1"
                     >
@@ -224,8 +226,8 @@ export default function AdminHeader() {
                     >
                       {key === 'staff'
                         ? isAr
-                          ? 'الموظفون'
-                          : 'Staff'
+                          ? 'إشعاراتي'
+                          : 'My inbox'
                         : isAr
                           ? 'سجل الطلاب'
                           : 'Student history'}
@@ -237,7 +239,7 @@ export default function AdminHeader() {
                 <>
                   <StudentNotificationHistory />
                   <Link
-                    href={`/${locale}/admin/notifications`}
+                    href={`/${locale}/admin/notifications?tab=students`}
                     onClick={() => setIsNotificationsOpen(false)}
                     className="flex items-center justify-center gap-2 rounded-xl bg-primary/10 p-3 text-sm font-semibold text-primary"
                   >
@@ -261,6 +263,7 @@ export default function AdminHeader() {
                       <Inbox className="size-4" />
                       {isAr ? 'الكل' : 'All'}
                     </button>
+                    <button type="button" aria-pressed={category==='messages'} onClick={()=>setCategory('messages')}><Send className="size-4"/>{isAr?'التعاميم':'Notices'} {notices.data?.unread||''}</button>
                     {canReadPetitions && (
                       <button
                         type="button"
@@ -282,7 +285,7 @@ export default function AdminHeader() {
                       </button>
                     )}
                   </nav>
-                  {category !== 'uploads' && canReadPetitions && (
+                  {showPetitions && (
                     <div className="flex flex-wrap items-center gap-3 border-b pb-3 text-xs">
                       <button
                         type="button"
@@ -314,6 +317,7 @@ export default function AdminHeader() {
                     </div>
                   )}
                   <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pe-1">
+                    {(category==='all'||category==='messages')&&<StaffInbox compact/>}
                     {showUploads && (
                       <MaterialUploadNotifications locale={locale} />
                     )}
@@ -326,7 +330,7 @@ export default function AdminHeader() {
                     {showPetitions && petitionFeed.isLoading ? (
                       <Loader2 className="mx-auto size-5 animate-spin" />
                     ) : (
-                      !(showPetitions && petitionFeed.items.length) &&
+                      category!=='all'&&category!=='messages'&&!(showPetitions && petitionFeed.items.length) &&
                       !(showUploads && uploadTasks.length) && (
                         <div className="space-y-3 py-10 text-center text-sm text-muted-foreground">
                           <Inbox className="mx-auto size-7" />
@@ -343,6 +347,7 @@ export default function AdminHeader() {
                       )
                     )}
                   </div>
+                  <Link href={`/${locale}/admin/notifications?tab=staff`} onClick={()=>setIsNotificationsOpen(false)} className="flex shrink-0 min-h-11 items-center justify-center gap-2 rounded-squircle bg-primary/10 text-sm text-primary"><ExternalLink className="size-4"/>{isAr?'مركز الإشعارات':'Notification center'}</Link>
                 </>
               )}
             </SheetContent>

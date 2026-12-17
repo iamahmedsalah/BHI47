@@ -1702,6 +1702,100 @@ input[type="checkbox"]:focus {
 .reveal-delay-300 { transition-delay: 300ms; }
 .reveal-delay-400 { transition-delay: 400ms; }
 
+/* The center, bell and portaled menus inherit the admin theme. Both admin
+   palettes have dark surfaces, including the default teal theme. */
+:where(.notification-center, .notification-theme) {
+  --notice-sent: #6ee7b7;
+  --notice-wait: #fcd34d;
+  --notice-email: #d8b4fe;
+  --notice-portal: #93c5fd;
+  --notice-failed: #fda4af;
+  --notice-link: color-mix(in srgb, var(--primary-light) 78%, var(--foreground));
+}
+
+:where(.notification-center, .notification-theme) .text-primary,
+.notification-theme [aria-pressed="true"] {
+  color: var(--notice-link);
+}
+
+:where(.notification-center, .notification-theme) .text-danger {
+  color: var(--notice-failed);
+}
+
+/* The publishing screen has its own palette, independent of the admin center. */
+:is(.quiz-notice-options, .quiz-publish-screen, [data-admin-content]:has(.quiz-publish-screen), [role="dialog"]:has(.quiz-notice-options)) {
+  color-scheme: light;
+  --background: #f5f7fa;
+  --foreground: #17232d;
+  --card: #fff;
+  --muted-foreground: #526273;
+  --border: #d6dee6;
+  --primary: #00758f;
+  --primary-foreground: #fff;
+  --surface: #edf2f6;
+  --secondary: #e6eef4;
+  --danger: #b91c1c;
+  --success: #047857;
+  --card-foreground: var(--foreground);
+  --card-hover: var(--surface);
+  --secondary-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --input: var(--background);
+  --ring: var(--primary);
+  --primary-hover: color-mix(in srgb, var(--primary) 92%, black);
+  --muted: var(--secondary);
+  --accent: var(--secondary);
+  --accent-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-surface: var(--surface);
+  --color-secondary: var(--secondary);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-card-foreground: var(--card-foreground);
+  --color-card-hover: var(--card-hover);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-primary-hover: var(--primary-hover);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  color: var(--foreground);
+}
+:is([data-theme="dark"], .dark) :is(.quiz-notice-options, .quiz-publish-screen, [data-admin-content]:has(.quiz-publish-screen), [role="dialog"]:has(.quiz-notice-options)) {
+  color-scheme: dark;
+  --background: #101518;
+  --foreground: #f1f5f9;
+  --card: #1b2227;
+  --muted-foreground: #a8b5c2;
+  --border: #35414a;
+  --primary: #38c6e8;
+  --primary-foreground: #07212a;
+  --surface: #222e36;
+  --secondary: #283740;
+  --danger: #fda4af;
+  --success: #6ee7b7;
+}
+[data-admin-content]:has(.quiz-publish-screen) {
+  background-color: var(--background);
+}
+.notification-theme[data-custom-dropdown-menu] {
+  background: var(--card);
+  color: var(--foreground);
+}
+.notification-center th, .notification-theme label {
+  color: var(--muted-foreground);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal-on-scroll {
     opacity: 1 !important;

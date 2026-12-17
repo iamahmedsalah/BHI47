@@ -52,6 +52,9 @@ export interface QuizItem {
   creatorNameEn?: string;
   canEdit?: boolean;
   canDelete?: boolean;
+  emailOnStart?:boolean;
+  emailHandledAt?:string;
+  notificationLanguage?:'ar'|'en';
   academicYear?: string;
   semester?: string;
   durationMinutes: number;

@@ -1,3 +1,6 @@
+import { CenterService, assertAudience, mailAllowed } from './center.service';
+import { ComposeDto } from './dto/center.dto';
+import { AuthenticatedUser } from '../auth/types/authenticated-request';
 import type { NotificationHistoryDto } from './dto/notification.dto';
 import { normalizeSearchTerm } from '../../common/utils/search.util';
 import {
@@ -84,6 +87,7 @@ export class NotificationsService {
     @InjectModel(StudentProfile.name)
     private studentProfileModel: Model<StudentProfileDocument>,
     private queueService: QueueService,
+    readonly center: CenterService,
   ) {
     this.initializeFirebase();
   }
@@ -317,6 +321,114 @@ export class NotificationsService {
     return { modifiedCount: result.modifiedCount };
   }
 
+  async compose(dto: ComposeDto, user: AuthenticatedUser) {
+    assertAudience(user, dto, !!dto.email);
+    if (dto.email && !mailAllowed(await this.center.config(), false))
+      throw new BadRequestException('Manual email disabled');
+    const { ids, staff, label } = await this.center.audience.resolve(
+      dto,
+      dto.language,
+    );
+    if (!ids.length) throw new BadRequestException('No eligible recipients');
+    if (staff) return this.center.sendStaff(dto, user, ids);
+    const portal = dto.portal !== false,
+      push = dto.push !== false;
+    if (!portal && !push && !dto.email)
+      throw new BadRequestException('Choose a delivery channel');
+    if (
+      dto.email &&
+      !portal &&
+      !push &&
+      !(await this.center.audience.confirmed(ids)).size
+    )
+      throw new BadRequestException('No confirmed addresses');
+    return this.publish(dto, user._id, ids, label, {
+      language: dto.language || 'ar',
+      courseId: dto.courseId,
+      academicYear: dto.academicYear,
+      semester: dto.semester,
+    });
+  }
+
+  async publishQuiz(
+    dto: ComposeDto,
+    sender: string,
+    quizId: string,
+    meta: Record<string, unknown>,
+  ) {
+    const { ids, label } = await this.center.audience.resolve(dto);
+    if (ids.length)
+      await this.publish(
+        dto,
+        sender,
+        ids,
+        label,
+        meta,
+        'quiz-published-' + quizId,
+      );
+  }
+
+  private async publish(
+    dto: ComposeDto,
+    sender: string,
+    ids: Types.ObjectId[],
+    label: string,
+    meta: Record<string, unknown>,
+    eventKey?: string,
+  ) {
+    const channels = [
+      ...(dto.portal !== false ? ['portal'] : []),
+      ...(dto.push !== false ? ['push'] : []),
+      ...(dto.email ? ['email'] : []),
+    ];
+    const push = channels.includes('push');
+    if (
+      dto.targetType === 'staff' ||
+      dto.targetType === 'staffAll' ||
+      dto.targetType === 'staffType'
+    )
+      throw new BadRequestException();
+    const data = {
+      title: dto.title.trim(),
+      body: dto.body.trim(),
+      targetType: dto.targetType,
+      targetLevel: dto.targetType === 'level' ? dto.targetLevel : undefined,
+      targetStudentId: dto.targetType === 'student' ? ids[0] : undefined,
+      recipients: ids,
+      audienceCount: ids.length,
+      courseLabel: label,
+      channels,
+      meta,
+      sentBy: new Types.ObjectId(sender),
+      deliveryStatus: push ? ('pending' as const) : ('skipped' as const),
+      dispatchPending: push,
+      emailPending: dto.email || undefined,
+    };
+    const row = eventKey
+      ? await this.notificationModel
+          .findOneAndUpdate(
+            { eventKey },
+            { $setOnInsert: { ...data, eventKey } },
+            { upsert: true, new: true },
+          )
+          .orFail()
+      : await this.notificationModel.create(data);
+    await this.center.audit(sender, 'student.send', {
+      id: row._id,
+      channels,
+      total: ids.length,
+      target: dto.targetType,
+    });
+    if (push && row.deliveryStatus === 'pending') {
+      try {
+        await this.enqueueDelivery(String(row._id));
+      } catch (error) {
+        if (!(error instanceof QueueUnavailableError)) throw error;
+      }
+    }
+    return { _id: row._id };
+  }
+
   async sendNotification(
     dto: SendNotificationDto,
     senderId: string,
@@ -418,7 +530,7 @@ export class NotificationsService {
     const notification = await this.notificationModel
       .findById(data.notificationId)
       .select(
-        'title body targetType targetLevel targetStudentId deliveryStatus',
+        'title body targetType targetLevel targetStudentId deliveryStatus +recipients',
       )
       .lean();
     if (
@@ -446,6 +558,24 @@ export class NotificationsService {
   async listSentHistory(query: NotificationHistoryDto) {
     const { page, limit, skip } = buildPaginationOptions(query);
     const filter: Record<string, unknown> = {};
+    if (query.channel)
+      filter.$and = [
+        {
+          $or: [
+            { channels: query.channel },
+            ...(query.channel === 'email'
+              ? []
+              : [
+                  {
+                    channels: { $exists: false },
+                    ...(query.channel === 'push'
+                      ? { 'meta.deliveryChannel': { $ne: 'in-app' } }
+                      : {}),
+                  },
+                ]),
+          ],
+        },
+      ];
     if (query.target) filter.targetType = query.target;
     if (query.delivery) filter.deliveryStatus = query.delivery;
     if (query.read) filter['readBy.0'] = { $exists: query.read === 'read' };
@@ -480,6 +610,8 @@ export class NotificationsService {
         .distinct('_id');
       filter.$or = [
         { targetStudentId: { $in: matches } },
+        { recipients: { $in: matches } },
+        { courseLabel: re },
         { title: re },
         { body: re },
       ];
@@ -499,7 +631,14 @@ export class NotificationsService {
             readBy: { $slice: [{ $ifNull: ['$readBy', []] }, -5] },
           },
         },
-        { $project: { hiddenBy: 0, dispatchPending: 0 } },
+        {
+          $project: {
+            hiddenBy: 0,
+            dispatchPending: 0,
+            recipients: 0,
+            pushError: 0,
+          },
+        },
       ]),
       this.notificationModel.countDocuments(filter),
     ]);
@@ -673,7 +812,7 @@ export class NotificationsService {
   }
 
   private async collectTargetTokens(
-    dto: Pick<SendNotificationDto, 'targetType' | 'targetLevel'>,
+    dto: Pick<Notification, 'targetType' | 'targetLevel' | 'recipients'>,
     targetStudentId?: Types.ObjectId,
   ): Promise<string[]> {
     const tokens: string[] = [];
@@ -685,7 +824,19 @@ export class NotificationsService {
       });
     };
 
-    if (dto.targetType === 'all') {
+    if (dto.recipients) {
+      collectTokens(
+        await this.userModel
+          .find({
+            _id: { $in: dto.recipients },
+            role: 'student',
+            isActive: true,
+            'fcmTokens.0': { $exists: true },
+          })
+          .select('fcmTokens.token')
+          .lean(),
+      );
+    } else if (dto.targetType === 'all') {
       const users = await this.userModel
         .find({
           role: 'student',
@@ -767,6 +918,11 @@ export class NotificationsService {
       filter.$or.push({ targetType: 'level', targetLevel: profile.level });
     }
 
+    // Only legacy messages without a snapshot use the dynamic audience.
+    filter.$or = [
+      { recipients: student._id, channels: 'portal' },
+      { recipients: { $exists: false }, $or: filter.$or },
+    ];
     return filter;
   }
 
@@ -801,6 +957,9 @@ export class NotificationsService {
 
     return {
       ...item,
+      readBy: undefined,
+      hiddenBy: undefined,
+      recipients: undefined,
       isRead: Boolean(readEntry),
       readAt: readEntry?.readAt,
     };

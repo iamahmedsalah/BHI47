@@ -464,6 +464,7 @@
     "signInFailed": "تعذّر تسجيل الدخول بمفتاح المرور. تأكد أن المفتاح مسجّل لهذا الحساب وحاول مجدداً أو استخدم كلمة المرور."
   },
   "nav": {
+    "notifications": "مركز الإشعارات",
     "security": "أمان الحساب",
     "navigation": "القائمة الرئيسية",
     "openNavigation": "فتح القائمة الرئيسية",
@@ -867,8 +868,8 @@
     "downloadReport": "تحميل"
   },
   "notifications": {
-    "title": "إدارة الإشعارات الفورية (FCM)",
-    "subtitle": "بث وتعميم الإشعارات والتنبيهات الأكاديمية والطارئة للطلاب عبر التطبيق والبوابة.",
+    "title": "مركز الإشعارات",
+    "subtitle": "إدارة الإشعارات والتعاميم والبريد الجامعي",
     "addNotification": "إرسال وتعميم إشعار",
     "notificationTitle": "عنوان الإشعار",
     "notificationBody": "محتوى ونص الإشعار",
@@ -1271,6 +1272,9 @@
         "emails_read": "عرض سجل البريد",
         "emails_send": "إرسال البريد",
         "notifications_read": "عرض سجل الإشعارات",
+        "notifications_staff_send": "إرسال تعاميم الموظفين",
+        "notifications_email_send": "إرسال بريد جامعي للطلاب",
+        "notifications_email_read": "متابعة بريد الإشعارات",
         "notifications_send": "إرسال الإشعارات",
         "faqs_read": "عرض إدارة الأسئلة الشائعة",
         "faqs_write": "إدارة الأسئلة الشائعة",

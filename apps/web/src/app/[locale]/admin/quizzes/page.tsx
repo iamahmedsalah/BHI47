@@ -1,4 +1,5 @@
 'use client';
+import {QuizNoticeOptions,type Term} from '@/components/admin/notification-controls';
 import { useHydrated } from "@/hooks/use-hydrated";
 
 import React, { useState, useMemo, Suspense } from 'react';
@@ -184,6 +185,7 @@ function QuizFormDialog({
   const [durationMinutes, setDurationMinutes] = useState(initialValues.durationMinutes || 15);
   const [startsAt, setStartsAt] = useState(() => toDateTimeLocal(initialValues.startsAt) || (mode === 'add' ? getInitialQuizWindow().startsAt : ''));
   const [endsAt, setEndsAt] = useState(() => toDateTimeLocal(initialValues.endsAt) || (mode === 'add' ? getInitialQuizWindow().endsAt : ''));
+  const [notice,setNotice]=useState<Term & {emailOnStart?:boolean}>({});
   const [isPublished, setIsPublished] = useState(initialValues.isPublished ?? true);
   const [publishResults, setPublishResults] = useState(initialValues.publishResults ?? false);
   const [allowReview, setAllowReview] = useState(initialValues.allowReview ?? (mode === 'edit'));
@@ -238,6 +240,7 @@ function QuizFormDialog({
       setDurationMinutes(values.durationMinutes ?? 15);
       setStartsAt(draft?.startsAt ?? (toDateTimeLocal(initialValues.startsAt) || defaultWindow.startsAt));
       setEndsAt(draft?.endsAt ?? (toDateTimeLocal(initialValues.endsAt) || defaultWindow.endsAt));
+      setNotice({academicYear:values.academicYear,semester:values.semester,emailOnStart:!!values.emailOnStart});
       setIsPublished(values.isPublished ?? true);
       setPublishResults(values.publishResults ?? false);
       setAllowReview(values.allowReview ?? (mode === 'edit'));
@@ -498,9 +501,11 @@ function QuizFormDialog({
       return;
     }
 
+    if(isPublished&&!initialValues.isPublished&&(!notice.academicYear||!notice.semester)){setError(isAr?'اختر السنة والفصل الدراسي لطلاب الاختبار':'Choose the year and semester for the quiz recipients');return}
     setLoading(true);
     try {
       const payload = {
+        ...notice,notificationLanguage:locale as 'ar'|'en',
         courseId,
         title,
         description,
@@ -833,6 +838,7 @@ function QuizFormDialog({
             ) : null}
           </div>
 
+          <QuizNoticeOptions value={{...notice,emailHandledAt:initialValues.emailHandledAt}} change={change=>setNotice({...notice,...change})} locked={!!initialValues.isPublished}/>
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border/70 p-3.5">
             <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
               <Checkbox checked={isPublished} onCheckedChange={(value) => setIsPublished(value === true)} />
@@ -2362,6 +2368,10 @@ function AdminQuizzesContent() {
 
   const handleTogglePublish = async (quiz: QuizItem) => {
     if (changingPublication) return;
+    if(!quiz.isPublished&&(!quiz.academicYear||!quiz.semester)){
+      toast.info(isAr?'حدد السنة والفصل الدراسي قبل النشر':'Select the year and semester before publishing');
+      await handleOpenEdit(quiz);return;
+    }
     const v2 = quiz.presentationVersion === 2;
     const contentState = quizContentState(quiz);
     const returnToDraft = v2 && quiz.isPublished && contentState === 'published_unused';

@@ -84,7 +84,10 @@ export class AcademicEmailsService implements OnModuleInit {
       if (profiles.length === 0) return 0;
 
       const existingEmails = await this.emailModel
-        .find({}, { studentCode: 1, academicEmail: 1, studentName: 1 })
+        .find(
+          {},
+          { studentCode: 1, academicEmail: 1, studentName: 1, confirmedAt: 1 },
+        )
         .lean();
       const existingMap = new Map(
         existingEmails.map((e) => [e.studentCode, e]),
@@ -120,6 +123,7 @@ export class AcademicEmailsService implements OnModuleInit {
           });
         } else if (
           p.academicEmail &&
+          !existing.confirmedAt &&
           existing.academicEmail !== p.academicEmail
         ) {
           bulkOps.push({
@@ -215,7 +219,19 @@ export class AcademicEmailsService implements OnModuleInit {
       id,
       {
         $set: {
-          ...dto,
+          ...(dto.status ? { status: dto.status } : {}),
+          ...(dto.academicEmail
+            ? { academicEmail: dto.academicEmail.trim().toLowerCase() }
+            : {}),
+          ...(dto.confirmAddress
+            ? {
+                confirmedSource: 'admin',
+                confirmedAt: new Date(),
+                confirmedAddress: (dto.academicEmail || record.academicEmail)
+                  .trim()
+                  .toLowerCase(),
+              }
+            : {}),
           lastUpdatedBy: new Types.ObjectId(adminId),
         },
       },
@@ -287,11 +303,10 @@ export class AcademicEmailsService implements OnModuleInit {
     await this.emailModel.updateOne(
       { studentCode },
       {
+        $setOnInsert: { academicEmail: email },
         $set: {
           studentCode,
           studentName: fullName,
-          academicEmail: email,
-          status: 'active',
           ...(userId ? { studentId: userId } : {}),
         },
       },

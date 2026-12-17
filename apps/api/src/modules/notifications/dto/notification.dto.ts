@@ -90,7 +90,8 @@ export class QueryNotificationDto {
 export class NotificationHistoryDto extends QueryNotificationDto {
   @IsOptional() @IsString() @MaxLength(100) search?: string;
   @IsOptional() @IsIn(['results', 'quiz', 'other']) kind?: string;
-  @IsOptional() @IsIn(['all', 'level', 'student']) target?: string;
+  @IsOptional() @IsIn(['all', 'level', 'student', 'course']) target?: string;
+  @IsOptional() @IsIn(['portal', 'push', 'email']) channel?: string;
   @IsOptional()
   @IsIn(['pending', 'queued', 'sent', 'failed', 'skipped'])
   delivery?: string;
