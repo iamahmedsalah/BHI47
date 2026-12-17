@@ -85,7 +85,7 @@ describe('Durable email dispatch', () => {
     const { service, saved, processors, send, model } = setup();
     Object.assign(saved, { noticeSource: new Types.ObjectId() });
     Object.defineProperty(service, 'noticeRoute', { value: null });
-    service.registerQueueWorker(async () => true);
+    service.registerQueueWorker(() => Promise.resolve(true));
     await expect(
       processors[0]({ data: { emailLogId: String(saved._id), version: 1 } }),
     ).rejects.toThrow('not configured');
@@ -122,7 +122,7 @@ describe('Durable email dispatch', () => {
       from: '"Campus" <notify@campus.edu>',
     };
     expect(service.notificationIdentity()).toEqual(identity);
-    service.registerQueueWorker(async () => true);
+    service.registerQueueWorker(() => Promise.resolve(true));
     await processors[0]({
       data: { emailLogId: String(saved._id), version: 1 },
     });
