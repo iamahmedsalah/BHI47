@@ -5,6 +5,7 @@ import { PERMISSIONS } from "@student-portal/shared";
 import Link from "next/link";
 import { AdminActionGroup } from "@/components/admin/action-group";
 import {
+  ArrowRightLeft,
   Bell,
   CheckCircle2,
   ChevronRight,
@@ -15,9 +16,16 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
+export const icPermissions = [
+  PERMISSIONS.CONTROL_ACCESS,
+  PERMISSIONS.CONTROL_SHEETS_VIEW,
+  PERMISSIONS.CONTROL_GRADES_ENTER,
+  PERMISSIONS.CONTROL_SHEETS_REVIEW,
+] as const;
+
 interface ControlWorkspaceNavProps {
   locale: string;
-  section: "sheets" | "petitions" | "withdrawals";
+  section: "sheets" | "petitions" | "withdrawals" | "ic";
   sheetsHref?: string;
   petitionsHref?: string;
   petitionCount?: number;
@@ -101,6 +109,18 @@ export function ControlWorkspaceNav({
             >
               <UserRoundMinus aria-hidden="true" />{" "}
               {isAr ? "طلبات الانسحاب" : "Withdrawals"}
+            </Link>
+          </Button>
+        )}
+        {(user?.role === "admin" ||
+          icPermissions.every((p) => user?.permissions?.includes(p))) && (
+          <Button asChild variant={section === "ic" ? "secondary" : "outline"}>
+            <Link
+              href={"/" + locale + "/admin/control/ic-transfers"}
+              aria-current={section === "ic" ? "page" : undefined}
+            >
+              <ArrowRightLeft aria-hidden="true" />
+              {isAr ? "ترحيل طلاب IC" : "IC transfers"}
             </Link>
           </Button>
         )}

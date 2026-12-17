@@ -50,6 +50,7 @@ import {
   ControlAuditQueryDto,
   ControlEntriesQueryDto,
   ControlTermQueryDto,
+  IcTransfersQueryDto,
   LockSheetDto,
   OpenSheetDto,
   UnlockSheetDto,
@@ -183,6 +184,14 @@ export class ControlController {
     @Body() dto: ApplyGraceDto,
   ) {
     return this.grace.apply(user, id, dto);
+  }
+
+  @Get('ic-transfers')
+  icTransfers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: IcTransfersQueryDto,
+  ) {
+    return this.attempts.icTransfers(user, query);
   }
 
   @Get('sheets/:id/attempts')

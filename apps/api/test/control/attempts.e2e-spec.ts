@@ -1,3 +1,4 @@
+import { PERMISSIONS } from '@student-portal/shared';
 import mongoose, { Types } from 'mongoose';
 import type { Connection, Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
@@ -38,65 +39,69 @@ describe('Whole attempts and final-only IC persistence', () => {
   } satisfies AuthenticatedUser;
   const components = ['coursework', 'midterm', 'final'] as const;
   const database = `attempts-${randomUUID()}-e2e`;
-  beforeAll(async () => {
-    const url = new URL(process.env.MONGODB_URI || '');
-    if (
-      url.protocol !== 'mongodb:' ||
-      !['127.0.0.1', 'localhost'].includes(url.hostname) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      !/e2e$/.test(url.pathname)
-    )
-      throw new Error(
-        'Isolated credential-free localhost replica set required',
+  beforeAll(
+    async () => {
+      const url = new URL(process.env.MONGODB_URI || '');
+      if (
+        url.protocol !== 'mongodb:' ||
+        !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+        url.username ||
+        url.password ||
+        url.search ||
+        !/e2e$/.test(url.pathname)
+      )
+        throw new Error(
+          'Isolated credential-free localhost replica set required',
+        );
+      db = await mongoose
+        .createConnection(url.toString(), {
+          dbName: database,
+          autoIndex: false,
+          autoCreate: false,
+          serverSelectionTimeoutMS: 3000,
+        })
+        .asPromise();
+      if (!(await db.db!.admin().command({ hello: 1 })).setName)
+        throw new Error('Replica set required');
+      const models = [
+        db.model('Grade', GradeSchema),
+        db.model('ControlSheet', ControlSheetSchema),
+        db.model('GradingScheme', GradingSchemeSchema),
+        db.model('GradeAuditLog', GradeAuditLogSchema),
+        db.model('Course', CourseSchema),
+        db.model('User', UserSchema),
+        db.model('CourseRegistration', CourseRegistrationSchema),
+        db.model('CourseStaffAssignment', CourseStaffAssignmentSchema),
+      ];
+      await Promise.all(models.map((model) => createFixtureIndexes(model)));
+      grades = db.model<GradeDocument>('Grade');
+      const access = new ControlAccessService(
+        db.model('Course') as never,
+        db.model('CourseStaffAssignment') as never,
+        db.model('User') as never,
       );
-    db = await mongoose
-      .createConnection(url.toString(), {
-        dbName: database,
-        autoIndex: false,
-        autoCreate: false,
-        serverSelectionTimeoutMS: 3000,
-      })
-      .asPromise();
-    if (!(await db.db!.admin().command({ hello: 1 })).setName)
-      throw new Error('Replica set required');
-    const models = [
-      db.model('Grade', GradeSchema),
-      db.model('ControlSheet', ControlSheetSchema),
-      db.model('GradingScheme', GradingSchemeSchema),
-      db.model('GradeAuditLog', GradeAuditLogSchema),
-      db.model('Course', CourseSchema),
-      db.model('User', UserSchema),
-      db.model('CourseRegistration', CourseRegistrationSchema),
-      db.model('CourseStaffAssignment', CourseStaffAssignmentSchema),
-    ];
-    await Promise.all(models.map((model) => createFixtureIndexes(model)));
-    grades = db.model<GradeDocument>('Grade');
-    const access = new ControlAccessService(
-      db.model('Course') as never,
-      db.model('CourseStaffAssignment') as never,
-    );
-    const schemes = new GradingSchemeService(
-      db.model('GradingScheme') as never,
-      grades,
-      db.model('GradeAuditLog') as never,
-    );
-    sheets = new ControlSheetsService(
-      db.model('ControlSheet') as never,
-      db.model('Course') as never,
-      grades,
-      db.model('User') as never,
-      db.model('CourseRegistration') as never,
-      db.model('GradeAuditLog') as never,
-      access,
-      schemes,
-    );
-    service = new ControlAttemptsService(grades, access, sheets, schemes);
-    store = new ControlAttemptStore(db);
-    releases = new ControlReleaseStore(db);
-    await releases.prepare();
-  }, Number(process.env.CONTROL_TEST_FIXTURE_TIMEOUT_MS) || 120000);
+      const schemes = new GradingSchemeService(
+        db.model('GradingScheme') as never,
+        grades,
+        db.model('GradeAuditLog') as never,
+      );
+      sheets = new ControlSheetsService(
+        db.model('ControlSheet') as never,
+        db.model('Course') as never,
+        grades,
+        db.model('User') as never,
+        db.model('CourseRegistration') as never,
+        db.model('GradeAuditLog') as never,
+        access,
+        schemes,
+      );
+      service = new ControlAttemptsService(grades, access, sheets, schemes);
+      store = new ControlAttemptStore(db);
+      releases = new ControlReleaseStore(db);
+      await releases.prepare();
+    },
+    Number(process.env.CONTROL_TEST_FIXTURE_TIMEOUT_MS) || 120000,
+  );
   afterAll(async () => {
     if (db) {
       if (
@@ -175,6 +180,94 @@ describe('Whole attempts and final-only IC persistence', () => {
       },
     };
   }
+  it('groups IC across courses without opening sheets and limits staff to assigned terms', async () => {
+    const first = await fixture('incomplete', [17, 25, 0]);
+    const second = await fixture('incomplete', [18, 26, 0]);
+    const target = {
+      academicYear: first.scope.academicYear,
+      semester: 'summer' as const,
+    };
+    await db
+      .model('CourseRegistration')
+      .collection.deleteOne({ studentId: second.studentId });
+    await db.model('ControlSheet').deleteMany({ courseId: second.courseId });
+    const rows = (await service.icTransfers(actor, target)).items;
+    const ready = rows.find((r) => r.studentId === String(first.studentId))!;
+    expect(ready.state).toBe('ready');
+    expect(
+      rows.find((r) => r.studentId === String(second.studentId))?.state,
+    ).toBe('registration');
+    expect(
+      await db
+        .model('ControlSheet')
+        .countDocuments({ courseId: second.courseId }),
+    ).toBe(0);
+    const staff = {
+      ...actor,
+      role: 'staff' as const,
+      _id: String(new Types.ObjectId()),
+      permissions: [
+        PERMISSIONS.CONTROL_ACCESS,
+        PERMISSIONS.CONTROL_GRADES_ENTER,
+        PERMISSIONS.CONTROL_SHEETS_REVIEW,
+        PERMISSIONS.CONTROL_SHEETS_VIEW,
+        PERMISSIONS.CONTROL_SHEETS_CREATE,
+      ],
+    };
+    await db.model('User').collection.insertOne({
+      _id: new Types.ObjectId(staff._id),
+      role: 'staff',
+      name: 'Reviewer',
+      controlCourseScopes: [
+        { courseId: String(first.courseId), ...target },
+        {
+          courseId: String(first.courseId),
+          academicYear: '2097-2098',
+          semester: 'first',
+        },
+      ],
+    });
+    expect(
+      (await service.icTransfers(staff, target)).items.map((r) => r.studentId),
+    ).toEqual([String(first.studentId)]);
+    await expect(
+      service.icTransfers({ ...staff, permissions: [] }, target),
+    ).rejects.toThrow();
+    await service.carry(
+      actor,
+      first.target.sheet.id,
+      ready.source.finalId!,
+      ready.source.fingerprint,
+    );
+    expect((await service.icTransfers(staff, target)).items[0].state).toBe(
+      'carried',
+    );
+    await db
+      .model('ControlSheet')
+      .updateOne(
+        { _id: new Types.ObjectId(first.target.sheet.id) },
+        { $set: { locked: true } },
+      );
+    await db.model('CourseRegistration').collection.insertOne({
+      ...target,
+      studentId: second.studentId,
+      status: 'approved',
+      courses: [second.code],
+    });
+    await db.model('ControlSheet').collection.insertOne({
+      ...target,
+      courseId: second.courseId,
+      courseCode: second.code,
+      component: 'midterm',
+      workflowState: 'DRAFT',
+      locked: true,
+    });
+    expect(
+      (await service.icTransfers(actor, target)).items.find(
+        (r) => r.studentId === String(second.studentId),
+      )?.state,
+    ).toBe('locked');
+  });
   it.each(['first', 'second', 'summer'] as const)(
     'copies IC contributions into %s, retries safely, and undoes the copies',
     async (semester) => {

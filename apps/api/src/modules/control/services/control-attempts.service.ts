@@ -1,4 +1,8 @@
-import { attemptOrder } from '../utils/attempt-comparison.util';
+import type { IcTransfersQueryDto } from '../dto/control.dto';
+import {
+  attemptOrder,
+  type AttemptMark,
+} from '../utils/attempt-comparison.util';
 import { attemptConflict } from '../utils/attempt-errors.util';
 import {
   ConflictException,
@@ -44,6 +48,172 @@ export class ControlAttemptsService {
   }
   async requiresApprovalReview(scope: ControlSheet, session: ClientSession) {
     return (await this.store.preview(scope, session)).comparisons.length > 0;
+  }
+
+  private matchesScheme(
+    marks: AttemptMark[],
+    scheme: Awaited<ReturnType<GradingSchemeService['getScheme']>>,
+  ) {
+    return !marks.some((mark) => {
+      const rule = scheme.components.find((c) => c.key === mark.component);
+      return (
+        !rule ||
+        rule.max !== mark.maxGrade ||
+        (!(CONTROL_SCORELESS_STATES as readonly string[]).includes(
+          mark.status,
+        ) &&
+          Boolean(validateMark(mark.grade, rule)))
+      );
+    });
+  }
+  async icTransfers(user: AuthenticatedUser, query: IcTransfersQueryDto) {
+    this.access.assertPermission(user, PERMISSIONS.CONTROL_GRADES_ENTER);
+    this.access.assertPermission(user, PERMISSIONS.CONTROL_SHEETS_REVIEW);
+    const courses = await this.sheets.findScopedCourses(user, query);
+    const candidates = courses.length
+      ? await this.store.icCandidates(
+          courses.map((c) => c._id),
+          query,
+          query.after,
+        )
+      : [];
+    const page = candidates.slice(0, 250);
+    const last = page.at(-1);
+    const next =
+      candidates.length > 250 && last
+        ? String(last.courseId) + ':' + String(last.studentId)
+        : null;
+    const batches = new Map<string, Types.ObjectId[]>();
+    for (const pair of page) {
+      const id = String(pair.courseId);
+      const ids = batches.get(id) ?? [];
+      ids.push(pair.studentId);
+      batches.set(id, ids);
+    }
+    const canCreate = this.access.getCapabilities(user).canCreateSheets;
+    const term = { academicYear: query.academicYear, semester: query.semester };
+    const scoped = courses.filter((c) => batches.has(String(c._id)));
+    const load = async (course: (typeof scoped)[number]) => {
+      const courseId = String(course._id);
+      const scope = { ...term, courseId: course._id, courseCode: course.code };
+      if (!(await this.access.canWriteCourseGrades(user, course._id, term)))
+        return [];
+      const preview = await this.store.preview(
+        scope,
+        undefined,
+        batches.get(courseId) ?? [],
+      );
+      if (!preview.icSources.length) return [];
+      const targets = await this.grades.db
+        .collection(
+          this.grades.db.models.ControlSheet?.collection.name ??
+            'control_sheets',
+        )
+        .find(
+          {
+            ...term,
+            courseId: course._id,
+            component: { $in: ['final', 'coursework', 'midterm'] },
+          },
+          {
+            projection: {
+              component: 1,
+              locked: 1,
+              workflowState: 1,
+            },
+          },
+        )
+        .limit(3)
+        .toArray();
+      const locked = targets.some(
+        (sheet) =>
+          sheet.locked || !['DRAFT', 'RETURNED'].includes(sheet.workflowState),
+      );
+      const scheme = await this.schemes.getScheme(
+        courseId,
+        query.academicYear,
+        query.semester,
+      );
+      const rows = [];
+      const permissions = new Map<string, boolean>();
+      for (const row of preview.icSources) {
+        const source = row.source;
+        const key = attemptOrder(source);
+        if (!permissions.has(key))
+          permissions.set(
+            key,
+            await this.access.hasCourseScope(
+              user,
+              course,
+              source.academicYear,
+              source.semester,
+            ),
+          );
+        if (!permissions.get(key)) continue;
+        const marks = preview.currentMarks.filter(
+          (m) => String(m.studentId) === row.studentId,
+        );
+        const state =
+          marks.filter((m) => m.carriedFrom?.fingerprint === source.fingerprint)
+            .length === 2
+            ? 'carried'
+            : !row.registered
+              ? 'registration'
+              : marks.some(
+                    (m) =>
+                      m.examType !== 'final' ||
+                      m.isPublished ||
+                      m.controlApprovedRev !== undefined,
+                  )
+                ? 'occupied'
+                : locked
+                  ? 'locked'
+                  : !canCreate && targets.length < 3
+                    ? 'create'
+                    : !['coursework', 'midterm', 'final'].every((k) =>
+                          source.marks.some((m) => m.component === k),
+                        )
+                      ? 'missing'
+                      : !this.matchesScheme(source.marks, scheme)
+                        ? 'scheme'
+                        : 'ready';
+        rows.push({
+          courseId,
+          courseCode: course.code,
+          courseName: course.name,
+          courseNameAr: course.nameAr,
+          courseNameEn: course.nameEn,
+          courseLevel: course.level ?? 'unassigned',
+          studentId: row.studentId,
+          studentCode: row.studentCode,
+          name: row.name,
+          nameAr: row.nameAr,
+          state,
+          source: {
+            semester: source.semester,
+            academicYear: source.academicYear,
+            fingerprint: source.fingerprint,
+            finalId: source.marks.find((m) => m.component === 'final')?.id,
+            marks: source.marks
+              .filter((m) => m.component !== 'final')
+              .map(({ component, status, grade, maxGrade }) => ({
+                component,
+                status,
+                grade,
+                maxGrade,
+              })),
+          },
+        });
+      }
+      return rows;
+    };
+    const items = [];
+    for (let i = 0; i < scoped.length; i += 4) {
+      items.push(
+        ...(await Promise.all(scoped.slice(i, i + 4).map(load))).flat(),
+      );
+    }
+    return { items, next };
   }
 
   async preview(
@@ -253,19 +423,7 @@ export class ControlAttemptsService {
       sheet.academicYear,
       sheet.semester,
     );
-    if (
-      source.source.marks.some((mark) => {
-        const rule = scheme.components.find((c) => c.key === mark.component);
-        return (
-          !rule ||
-          rule.max !== mark.maxGrade ||
-          (!(CONTROL_SCORELESS_STATES as readonly string[]).includes(
-            mark.status,
-          ) &&
-            Boolean(validateMark(mark.grade, rule)))
-        );
-      })
-    )
+    if (!this.matchesScheme(source.source.marks, scheme))
       throw new ConflictException({
         code: 'IC_SCHEME_MISMATCH',
         message:

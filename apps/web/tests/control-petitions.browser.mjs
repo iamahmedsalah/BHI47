@@ -44,6 +44,7 @@ export default {get:(url,options)=>request('GET',url,undefined,options),post:(ur
 await write('entry.tsx', `import {createRoot} from 'react-dom/client';
 import {NextIntlClientProvider} from 'next-intl';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import Transfers from '${local('src/app/[locale]/admin/control/ic-transfers/page.tsx')}';
 import Withdrawals from '${local('src/app/[locale]/admin/control/withdrawals/page.tsx')}';
 import Petitions from '${local('src/app/[locale]/admin/control/petitions/page.tsx')}';
 import Sheet from '${local('src/app/[locale]/admin/control/[sheetId]/page.tsx')}';
@@ -51,7 +52,7 @@ import ar from '${local('src/messages/ar.json')}';
 import en from '${local('src/messages/en.json')}';
 const locale=location.pathname.split('/')[1];
 document.documentElement.dir=locale==='ar'?'rtl':'ltr';
-const View=location.pathname.endsWith('/withdrawals')?Withdrawals:location.pathname.endsWith('/petitions')?Petitions:Sheet;
+const View=location.pathname.endsWith("/ic-transfers")?Transfers:location.pathname.endsWith('/withdrawals')?Withdrawals:location.pathname.endsWith('/petitions')?Petitions:Sheet;
 const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
 createRoot(document.getElementById('root')).render(<NextIntlClientProvider locale={locale} messages={locale==='ar'?ar:en} timeZone="Africa/Cairo"><QueryClientProvider client={client}><View/></QueryClientProvider></NextIntlClientProvider>);`);
 await new Promise((resolve, reject) => webpack({
@@ -95,6 +96,8 @@ function reset() {
 }
 reset();
 
+const transfers=[], opened=[];
+const icCase=(n,state)=>({studentId:id(45),studentCode:'202610',name:'Salma',courseId:id(n),courseCode:'IC-'+n,courseLevel:String(n),courseName:'Course '+n,state,source:{academicYear:'2024-2025',semester:'first',fingerprint:'a'.repeat(64),finalId:id(n+40),marks:[{component:'coursework',grade:17,maxGrade:20,status:'present'},{component:'midterm',grade:25,maxGrade:30,status:'present'}]}});
 let yearFailure = 0;
 let resumeYearLoad;
 const withdrawal = { ...course, ...term, requestId: id(80), id: 'request-1', studentId: id(81),
@@ -110,6 +113,17 @@ const server = http.createServer(async (req, res) => {
   const route = url.pathname.slice('/fixture-api'.length);
   const params = url.searchParams;
   const json = (data, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)); };
+  if (route === '/admin/control/ic-transfers') return json(params.get('after')?{items:[icCase(2,'ready'),icCase(3,'registration')],next:null}:{items:[icCase(1,'ready')],next:'next'});
+  if (route === '/admin/control/sheets' && req.method==='POST') {
+    const chunks=[];for await(const c of req)chunks.push(c);
+    const body=JSON.parse(Buffer.concat(chunks)); opened.push(body.courseId);
+    return json({sheet:{id:body.courseId}});
+  }
+  if (route.endsWith('/carry-ic')) {
+    const chunks=[];for await(const c of req)chunks.push(c);
+    transfers.push(JSON.parse(Buffer.concat(chunks)).sourceFinalId);
+    return transfers.length===1?json({}):json({message:'Sheet locked'},409);
+  }
   if (route === '/admin/academic-years/options') {
     if (yearFailure) return json({ message: 'Unavailable' }, yearFailure);
     if (resumeYearLoad) await resumeYearLoad;
@@ -165,6 +179,24 @@ try {
   const page = await browser.newPage();
   const list = (locale = 'en', suffix = '') => `${base}/${locale}/admin/control/petitions${suffix}`;
   const withdrawals = base+'/ar/admin/control/withdrawals';
+  await page.setViewportSize({width:1280,height:880});
+  await page.goto(base+'/ar/admin/control/ic-transfers');
+  await page.getByRole('button',{name:/تحديد كل الجاهزين.*2/}).click();
+  await page.getByRole('button',{name:'مراجعة الترحيل'}).click();
+  const preview=page.getByRole('dialog');
+  assert.equal(await preview.getByText('17 / 20',{exact:true}).count(),2);
+  assert.equal(opened.length,0);
+  await preview.getByRole('button',{name:/تأكيد الترحيل/}).click();
+  await preview.getByText('Sheet locked',{exact:true}).waitFor();
+  assert.deepEqual(opened,[id(1),id(2)]);
+  assert.deepEqual(transfers,[id(41),id(42)]);
+  await page.setViewportSize({width:380,height:820});
+  await page.goto(base+'/en/admin/control/ic-transfers');
+  await page.getByRole('button',{name:/Select all ready.*2/}).waitFor();
+  await page.getByPlaceholder('Search student, course or code').fill('IC-1');
+  await page.getByRole('button',{name:/Select all ready.*1/}).waitFor();
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  console.log('IC queue passed: multi-course review, pages, blocked registration, partial success, search and mobile.');
   yearFailure = 503;
   await page.setViewportSize({width:1280,height:880});
   await page.goto(withdrawals);

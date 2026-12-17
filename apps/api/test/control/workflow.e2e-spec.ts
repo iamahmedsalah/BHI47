@@ -87,223 +87,236 @@ describe('Control real replica-set persistence, approval and Grades visibility',
     ReturnType<GradesService['previewControlRelease']>
   >;
   let academicSyncSpy: { mockRestore: () => void };
-  beforeAll(async () => {
-    const uri = process.env.MONGODB_URI || '';
-    const url = new URL(uri);
-    if (
-      url.protocol !== 'mongodb:' ||
-      !['localhost', '127.0.0.1'].includes(url.hostname) ||
-      !/[-_]e2e$/.test(url.pathname) ||
-      url.username ||
-      url.password ||
-      url.search
-    )
-      throw new Error(
-        'Credential-free isolated localhost E2E database required',
+  beforeAll(
+    async () => {
+      const uri = process.env.MONGODB_URI || '';
+      const url = new URL(uri);
+      if (
+        url.protocol !== 'mongodb:' ||
+        !['localhost', '127.0.0.1'].includes(url.hostname) ||
+        !/[-_]e2e$/.test(url.pathname) ||
+        url.username ||
+        url.password ||
+        url.search
+      )
+        throw new Error(
+          'Credential-free isolated localhost E2E database required',
+        );
+      connection = await mongoose
+        .createConnection(uri, {
+          maxPoolSize: 10,
+          monitorCommands: true,
+          autoIndex: false,
+          autoCreate: false,
+          serverSelectionTimeoutMS: 3000,
+        })
+        .asPromise();
+      const hello = await connection.db!.admin().command({ hello: 1 });
+      if (!hello.setName)
+        throw new Error('Control integration requires a replica set');
+      const model = <T>(name: string, schema: mongoose.Schema<T>) => {
+        const collection = `${prefix}_${name}`;
+        ownedCollections.push(collection);
+        return connection.model<T>(
+          name,
+          schema,
+          collection,
+        ) as unknown as mongoose.Model<T & mongoose.Document>;
+      };
+      const userModel = model('User', UserSchema),
+        courseModel = model('Course', CourseSchema),
+        registrationModel = model(
+          'CourseRegistration',
+          CourseRegistrationSchema,
+        ),
+        assignmentModel = model(
+          'CourseStaffAssignment',
+          CourseStaffAssignmentSchema,
+        );
+      const studentProfile = model('StudentProfile', StudentProfileSchema);
+      const checkpointCollection = `${prefix}_ControlEditorCheckpoint`;
+      ownedCollections.push(checkpointCollection);
+      // Preserve the schema's string _id instead of adding Document's ObjectId.
+      const checkpointModel = connection.model<ControlEditorCheckpoint>(
+        'ControlEditorCheckpoint',
+        ControlEditorCheckpointSchema,
+        checkpointCollection,
       );
-    connection = await mongoose
-      .createConnection(uri, {
-        maxPoolSize: 10,
-        monitorCommands: true,
-        autoIndex: false,
-        autoCreate: false,
-        serverSelectionTimeoutMS: 3000,
-      })
-      .asPromise();
-    const hello = await connection.db!.admin().command({ hello: 1 });
-    if (!hello.setName)
-      throw new Error('Control integration requires a replica set');
-    const model = <T>(name: string, schema: mongoose.Schema<T>) => {
-      const collection = `${prefix}_${name}`;
-      ownedCollections.push(collection);
-      return connection.model<T>(
-        name,
-        schema,
-        collection,
-      ) as unknown as mongoose.Model<T & mongoose.Document>;
-    };
-    const userModel = model('User', UserSchema),
-      courseModel = model('Course', CourseSchema),
-      registrationModel = model('CourseRegistration', CourseRegistrationSchema),
-      assignmentModel = model(
-        'CourseStaffAssignment',
-        CourseStaffAssignmentSchema,
+      const settingsModel = model('SystemSettings', SystemSettingsSchema);
+      const academicProfile = model(
+        'StudentAcademicProfile',
+        StudentAcademicProfileSchema,
       );
-    const studentProfile = model('StudentProfile', StudentProfileSchema);
-    const checkpointCollection = `${prefix}_ControlEditorCheckpoint`;
-    ownedCollections.push(checkpointCollection);
-    // Preserve the schema's string _id instead of adding Document's ObjectId.
-    const checkpointModel = connection.model<ControlEditorCheckpoint>(
-      'ControlEditorCheckpoint',
-      ControlEditorCheckpointSchema,
-      checkpointCollection,
-    );
-    const settingsModel = model('SystemSettings', SystemSettingsSchema);
-    const academicProfile = model(
-      'StudentAcademicProfile',
-      StudentAcademicProfileSchema,
-    );
-    const sheetModel = model('ControlSheet', ControlSheetSchema),
-      schemeModel = model('GradingScheme', GradingSchemeSchema);
-    const grade = model('Grade', GradeSchema),
-      audit = model('GradeAuditLog', GradeAuditLogSchema);
-    gradeModel = grade;
-    auditModel = audit;
-    // The mutation transaction updates the batch receipt in its canonical collection.
-    const batches = connection.model(
-      'ControlImport',
-      ControlImportSchema,
-      'control_import_batches',
-    );
-    await Promise.all(
-      [
-        userModel,
-        studentProfile,
-        settingsModel,
-        academicProfile,
-        courseModel,
-        registrationModel,
-        assignmentModel,
-        sheetModel,
-        schemeModel,
+      const sheetModel = model('ControlSheet', ControlSheetSchema),
+        schemeModel = model('GradingScheme', GradingSchemeSchema);
+      const grade = model('Grade', GradeSchema),
+        audit = model('GradeAuditLog', GradeAuditLogSchema);
+      gradeModel = grade;
+      auditModel = audit;
+      // The mutation transaction updates the batch receipt in its canonical collection.
+      const batches = connection.model(
+        'ControlImport',
+        ControlImportSchema,
+        'control_import_batches',
+      );
+      await Promise.all(
+        [
+          userModel,
+          studentProfile,
+          settingsModel,
+          academicProfile,
+          courseModel,
+          registrationModel,
+          assignmentModel,
+          sheetModel,
+          schemeModel,
+          grade,
+          audit,
+          batches,
+        ].map((model) => model.createCollection()),
+      );
+      await Promise.all(
+        [grade, sheetModel, schemeModel, audit, batches].map((model) =>
+          model.createIndexes(),
+        ),
+      );
+      await userModel.collection.insertOne({
+        _id: studentId,
+        role: 'student',
+        studentCode: 'SYNTH260001',
+        name: 'Synthetic student',
+        nameAr: 'طالب تجريبي',
+      });
+      await courseModel.collection.insertOne({
+        _id: courseId,
+        code: 'SYNTH101',
+        name: 'Synthetic course',
+        // Historical course: no isActive field yet.
+        creditHours: 3,
+      });
+      await registrationModel.collection.insertOne({
+        studentId,
+        academicYear: year,
+        semester: 'first',
+        courses: ['SYNTH101'],
+        status: 'approved',
+      });
+      await academicProfile.collection.insertOne({
+        studentId,
+        academicLevel: '1',
+        semester: 'first',
+        gpa: 0,
+        completedCourses: [],
+        failedCourses: [],
+        lowGradeCourses: [],
+        academicWarnings: 0,
+        completedCreditHours: 0,
+      });
+      await studentProfile.collection.insertOne({
+        userId: studentId,
+        studentCode: 'SYNTH260001',
+        fullName: 'Synthetic student',
+        academicYear: year,
+        level: '1',
+        semester: 'first',
+        academicWarnings: 0,
+      });
+      const access = new ControlAccessService(
+        courseModel as never,
+        assignmentModel as never,
+      );
+      const schemeService = new GradingSchemeService(
+        schemeModel as never,
+        grade as never,
+        audit as never,
+      );
+      sheets = new ControlSheetsService(
+        sheetModel as never,
+        courseModel as never,
+        grade as never,
+        userModel as never,
+        registrationModel as never,
+        audit as never,
+        access,
+        schemeService,
+      );
+      coursework = new ControlCourseworkService(
         grade,
-        audit,
-        batches,
-      ].map((model) => model.createCollection()),
-    );
-    await Promise.all(
-      [grade, sheetModel, schemeModel, audit, batches].map((model) =>
-        model.createIndexes(),
-      ),
-    );
-    await userModel.collection.insertOne({
-      _id: studentId,
-      role: 'student',
-      studentCode: 'SYNTH260001',
-      name: 'Synthetic student',
-      nameAr: 'طالب تجريبي',
-    });
-    await courseModel.collection.insertOne({
-      _id: courseId,
-      code: 'SYNTH101',
-      name: 'Synthetic course',
-      // Historical course: no isActive field yet.
-      creditHours: 3,
-    });
-    await registrationModel.collection.insertOne({
-      studentId,
-      academicYear: year,
-      semester: 'first',
-      courses: ['SYNTH101'],
-      status: 'approved',
-    });
-    await academicProfile.collection.insertOne({
-      studentId,
-      academicLevel: '1',
-      semester: 'first',
-      gpa: 0,
-      completedCourses: [],
-      failedCourses: [],
-      lowGradeCourses: [],
-      academicWarnings: 0,
-      completedCreditHours: 0,
-    });
-    await studentProfile.collection.insertOne({
-      userId: studentId,
-      studentCode: 'SYNTH260001',
-      fullName: 'Synthetic student',
-      academicYear: year,
-      level: '1',
-      semester: 'first',
-      academicWarnings: 0,
-    });
-    const access = new ControlAccessService(
-      courseModel as never,
-      assignmentModel as never,
-    );
-    const schemeService = new GradingSchemeService(
-      schemeModel as never,
-      grade as never,
-      audit as never,
-    );
-    sheets = new ControlSheetsService(
-      sheetModel as never,
-      courseModel as never,
-      grade as never,
-      userModel as never,
-      registrationModel as never,
-      audit as never,
-      access,
-      schemeService,
-    );
-    coursework = new ControlCourseworkService(
-      grade,
-      sheets,
-      access,
-      schemeService,
-    );
-    checkpoints = new ControlEditorCheckpointService(
-      checkpointModel,
-      access,
-      sheets,
-    );
-    grades = new GradesService(
-      grade as never,
-      model('CourseQuiz', CourseQuizSchema) as never,
-      userModel as never,
-      courseModel as never,
-      studentProfile as never,
-      academicProfile as never,
-      settingsModel as never,
-      sheetModel as never,
-      {} as never,
-      audit as never,
-      access,
-    );
-    // Production responds after commit; this fixture explicitly drains durable
-    // work before assertions about academic effects and notifications.
-    jest
-      .spyOn(grades, 'scheduleControlReleases')
-      .mockReturnValue({ scheduled: true });
-    const publish = grades.publishGrades.bind(grades);
-    jest.spyOn(grades, 'publishGrades').mockImplementation(async (...args) => {
-      const result = await publish(...args);
-      await grades.processControlReleases();
-      return result;
-    });
-    academicSyncSpy = jest
-      .spyOn(grades, 'syncPublishedAcademicProgress')
-      .mockResolvedValue([]);
-    jest
-      .spyOn(grades, 'getStudentResultsStatus')
-      .mockImplementation(() =>
-        Promise.resolve({ isOpen: windowOpen } as never),
+        sheets,
+        access,
+        schemeService,
       );
-    marks = new ControlGradesService(
-      grade as never,
-      courseModel as never,
-      userModel as never,
-      sheetModel as never,
-      audit as never,
-      access,
-      sheets,
-      schemeService,
-      studentProfile as never,
-    );
-    workbook = new ControlWorkbookService(
-      grade as never,
-      sheetModel as never,
-      audit as never,
-      batches as never,
-      access,
-      sheets,
-      marks,
-      schemeService,
-      new ControlAttemptsService(grade as never, access, sheets, schemeService),
-      connection.model('StudentProfile') as never,
-      model('ControlImportFileBatch', ControlImportFileBatchSchema) as never,
-    );
-  }, Number(process.env.CONTROL_TEST_FIXTURE_TIMEOUT_MS) || 120000);
+      checkpoints = new ControlEditorCheckpointService(
+        checkpointModel,
+        access,
+        sheets,
+      );
+      grades = new GradesService(
+        grade as never,
+        model('CourseQuiz', CourseQuizSchema) as never,
+        userModel as never,
+        courseModel as never,
+        studentProfile as never,
+        academicProfile as never,
+        settingsModel as never,
+        sheetModel as never,
+        {} as never,
+        audit as never,
+        access,
+      );
+      // Production responds after commit; this fixture explicitly drains durable
+      // work before assertions about academic effects and notifications.
+      jest
+        .spyOn(grades, 'scheduleControlReleases')
+        .mockReturnValue({ scheduled: true });
+      const publish = grades.publishGrades.bind(grades);
+      jest
+        .spyOn(grades, 'publishGrades')
+        .mockImplementation(async (...args) => {
+          const result = await publish(...args);
+          await grades.processControlReleases();
+          return result;
+        });
+      academicSyncSpy = jest
+        .spyOn(grades, 'syncPublishedAcademicProgress')
+        .mockResolvedValue([]);
+      jest
+        .spyOn(grades, 'getStudentResultsStatus')
+        .mockImplementation(() =>
+          Promise.resolve({ isOpen: windowOpen } as never),
+        );
+      marks = new ControlGradesService(
+        grade as never,
+        courseModel as never,
+        userModel as never,
+        sheetModel as never,
+        audit as never,
+        access,
+        sheets,
+        schemeService,
+        studentProfile as never,
+      );
+      workbook = new ControlWorkbookService(
+        grade as never,
+        sheetModel as never,
+        audit as never,
+        batches as never,
+        access,
+        sheets,
+        marks,
+        schemeService,
+        new ControlAttemptsService(
+          grade as never,
+          access,
+          sheets,
+          schemeService,
+        ),
+        connection.model('StudentProfile') as never,
+        model('ControlImportFileBatch', ControlImportFileBatchSchema) as never,
+      );
+    },
+    Number(process.env.CONTROL_TEST_FIXTURE_TIMEOUT_MS) || 120000,
+  );
   afterAll(async () => {
     if (connection) {
       const releaseIds = (
@@ -2783,8 +2796,7 @@ describe('Control real replica-set persistence, approval and Grades visibility',
   });
 
   it('confirms Excel military withdrawals and publishes peers while registration reviews the withdrawal', async () => {
-    if (jest.isMockFunction(grades.syncPublishedAcademicProgress))
-      academicSyncSpy.mockRestore();
+    academicSyncSpy.mockRestore();
     const term = { academicYear: '2097-2098', semester: 'second' as const };
     const registration = connection.model('CourseRegistration');
     const profiles = connection.model('StudentProfile');
@@ -2858,7 +2870,10 @@ describe('Control real replica-set persistence, approval and Grades visibility',
       {} as never,
       { delPattern: async () => {} } as never,
       {} as never,
-      new ControlAccessService(connection.model('Course') as never, {} as never),
+      new ControlAccessService(
+        connection.model('Course') as never,
+        {} as never,
+      ),
       grades,
     );
     const request = change({
@@ -2950,26 +2965,53 @@ describe('Control real replica-set persistence, approval and Grades visibility',
     ]);
     expect(await releases.studentMarks(pmStudentId)).toHaveLength(0);
     const current = await enrollment.detail(String(pmStudentId), term);
-    for (const person of [actor,reviewer]) {
-      await connection.model('User').collection.updateOne(
-        { _id: new Types.ObjectId(person._id) },
-        { $set: { name: person.name, nameAr: person.name + ' AR' } },
-        { upsert: true },
-      );
+    for (const person of [actor, reviewer]) {
+      await connection
+        .model('User')
+        .collection.updateOne(
+          { _id: new Types.ObjectId(person._id) },
+          { $set: { name: person.name, nameAr: person.name + ' AR' } },
+          { upsert: true },
+        );
     }
-    const withdrawalQueue = await enrollment.listWithdrawals(reviewer, { ...term, state: 'pending', search: 'PM0001' });
-    const pending = current.withdrawalRequests[0];
-    expect(withdrawalQueue.items).toEqual([expect.objectContaining({
-      id: pending.id, expectedVersion: current.version, markVersion: pending.markVersion,
-    })]);
-    expect(withdrawalQueue.groups).toEqual([expect.objectContaining({
-      courseId, total:1, pending:1,
-    })]);
-    expect(withdrawalQueue.items[0]).toMatchObject({
-      requester: actor.name, requesterAr: actor.name+' AR',
+    const withdrawalQueue = await enrollment.listWithdrawals(reviewer, {
+      ...term,
+      state: 'pending',
+      search: 'PM0001',
     });
-    expect((await enrollment.listWithdrawals(reviewer, {...term,view:'mine'})).total).toBe(0);
-    expect((await enrollment.listWithdrawals(actor, {...term,view:'mine',kind:'military',courseId:String(courseId)})).total).toBe(1);
+    const pending = current.withdrawalRequests[0];
+    expect(withdrawalQueue.items).toEqual([
+      expect.objectContaining({
+        id: pending.id,
+        expectedVersion: current.version,
+        markVersion: pending.markVersion,
+      }),
+    ]);
+    expect(withdrawalQueue.groups).toEqual([
+      expect.objectContaining({
+        courseId,
+        total: 1,
+        pending: 1,
+      }),
+    ]);
+    expect(withdrawalQueue.items[0]).toMatchObject({
+      requester: actor.name,
+      requesterAr: actor.name + ' AR',
+    });
+    expect(
+      (await enrollment.listWithdrawals(reviewer, { ...term, view: 'mine' }))
+        .total,
+    ).toBe(0);
+    expect(
+      (
+        await enrollment.listWithdrawals(actor, {
+          ...term,
+          view: 'mine',
+          kind: 'military',
+          courseId: String(courseId),
+        })
+      ).total,
+    ).toBe(1);
     expect(pending.kind).toBe('military');
     const decision = {
       ...term,
@@ -3018,15 +3060,24 @@ describe('Control real replica-set persistence, approval and Grades visibility',
       gradePoints: 3.3,
     });
     const reviewed = await enrollment.listWithdrawals(reviewer, {
-      requestId:withdrawalQueue.items[0].requestId,
+      requestId: withdrawalQueue.items[0].requestId,
     });
     expect(reviewed.items[0]).toMatchObject({
-      state:'approved', reviewer:reviewer.name, reviewerAr: reviewer.name+' AR',
+      state: 'approved',
+      reviewer: reviewer.name,
+      reviewerAr: reviewer.name + ' AR',
     });
     const activeWorkbook = await workbook.workbook(actor, finalId);
-    expect(activeWorkbook.rows.map(row => row.studentId)).not.toContain(String(pmStudentId));
+    expect(activeWorkbook.rows.map((row) => row.studentId)).not.toContain(
+      String(pmStudentId),
+    );
     const report = await workbook.workbook(actor, finalId, 'report');
-    expect(report.rows).toContainEqual(expect.objectContaining({ studentId: String(pmStudentId), withdrawal: 'approved' }));
+    expect(report.rows).toContainEqual(
+      expect.objectContaining({
+        studentId: String(pmStudentId),
+        withdrawal: 'approved',
+      }),
+    );
     const published = await activate();
     expect(await releases.studentMarks(pmStudentId)).toMatchObject([
       {
@@ -3097,7 +3148,10 @@ describe('Control real replica-set persistence, approval and Grades visibility',
     for (const code of others) {
       const otherId = new Types.ObjectId();
       await connection.models.Course.collection.insertOne({
-        _id: otherId, code, name: code, creditHours: 3,
+        _id: otherId,
+        code,
+        name: code,
+        creditHours: 3,
       });
       await gradeModel.create({
         ...term,
@@ -3115,31 +3169,51 @@ describe('Control real replica-set persistence, approval and Grades visibility',
     }
     await grades.syncPublishedAcademicProgress([pmPeerId]);
     const peerProgress = () =>
-      connection.models.StudentAcademicProfile.findOne({ studentId: pmPeerId }).lean();
-    expect(await peerProgress()).toMatchObject({ gpa: 3.86, completedCreditHours: 15 });
+      connection.models.StudentAcademicProfile.findOne({
+        studentId: pmPeerId,
+      }).lean();
+    expect(await peerProgress()).toMatchObject({
+      gpa: 3.86,
+      completedCreditHours: 15,
+    });
     const afterPublication = await marks.applyChanges(actor, finalId, {
-      changes: [change({
-        studentId: String(pmPeerId),
-        expectedRev: 1,
-        score: undefined,
-        withdrawalRequested: true,
-      })],
+      changes: [
+        change({
+          studentId: String(pmPeerId),
+          expectedRev: 1,
+          score: undefined,
+          withdrawalRequested: true,
+        }),
+      ],
     });
     expect(afterPublication.summary.ok).toBe(1);
-    const [peerRequest] = (await enrollment.listWithdrawals(reviewer, {
-      ...term, state: 'pending', search: 'PM0002',
-    })).items;
+    const [peerRequest] = (
+      await enrollment.listWithdrawals(reviewer, {
+        ...term,
+        state: 'pending',
+        search: 'PM0002',
+      })
+    ).items;
     expect(await releases.studentMarks(pmPeerId)).toHaveLength(3);
-    await enrollment.decideWithdrawal(reviewer, String(pmPeerId), peerRequest.id, {
-      ...term,
-      expectedVersion: peerRequest.expectedVersion,
-      markVersion: peerRequest.markVersion,
-      decision: 'approve',
-    });
-    expect(await registration.findOne({ studentId: pmPeerId, ...term }).lean())
-      .toMatchObject({ courses: others, totalCreditHours: 12 });
+    await enrollment.decideWithdrawal(
+      reviewer,
+      String(pmPeerId),
+      peerRequest.id,
+      {
+        ...term,
+        expectedVersion: peerRequest.expectedVersion,
+        markVersion: peerRequest.markVersion,
+        decision: 'approve',
+      },
+    );
+    expect(
+      await registration.findOne({ studentId: pmPeerId, ...term }).lean(),
+    ).toMatchObject({ courses: others, totalCreditHours: 12 });
     expect(await releases.studentMarks(pmPeerId)).toHaveLength(0);
-    expect(await peerProgress()).toMatchObject({ gpa: 4, completedCreditHours: 12 });
+    expect(await peerProgress()).toMatchObject({
+      gpa: 4,
+      completedCreditHours: 12,
+    });
   }, 90000);
 
   it('regrades historical Excel by exact term and rejects marks changed after preview', async () => {

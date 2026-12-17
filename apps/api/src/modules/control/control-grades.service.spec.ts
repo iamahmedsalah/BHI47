@@ -193,14 +193,14 @@ describe('ControlGradesService.applyChanges', () => {
     const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
     ctx.gradeModel.db.db.collection = () => ({
       find: () => ({
-        toArray: async () =>
-          [
+        toArray: () =>
+          Promise.resolve([
             {
               _id: new Types.ObjectId(),
               studentId: change.studentId,
               courses: ['CS101'],
             },
-          ] as never,
+          ] as never),
       }),
       updateOne,
     });

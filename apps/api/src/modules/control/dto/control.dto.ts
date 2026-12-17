@@ -56,6 +56,12 @@ export class ControlTermQueryDto {
   level?: CourseLevel;
 }
 
+export class IcTransfersQueryDto extends ControlTermQueryDto {
+  @IsOptional()
+  @Matches(/^[a-f0-9]{24}:[a-f0-9]{24}$/)
+  after?: string;
+}
+
 export class BulkApprovalSheetDto {
   @IsMongoId()
   sheetId!: string;

@@ -244,10 +244,8 @@ describe('Individual administrative student enrollment', () => {
         decision: 'approve',
       }),
     ).rejects.toThrow(ForbiddenException);
-    for (const handler of [
-      StudentEnrollmentController.prototype.listWithdrawals,
-      StudentEnrollmentController.prototype.decideWithdrawal,
-    ]) {
+    for (const name of ['listWithdrawals', 'decideWithdrawal'] as const) {
+      const handler = Reflect.get(StudentEnrollmentController.prototype, name);
       expect(Reflect.getMetadata(PERMISSIONS_KEY, handler)).toEqual([
         PERMISSIONS.CONTROL_ACCESS,
         PERMISSIONS.CONTROL_WITHDRAWALS_APPROVE,

@@ -34,6 +34,7 @@ export type AttemptComparisonRow = ReturnType<typeof compareAttempts> & {
   nameAr?: string;
 };
 export type IcSourceRow = {
+  registered?: boolean;
   studentId: string;
   studentCode: string;
   name: string;
@@ -53,9 +54,120 @@ export class ControlAttemptStore {
       this.connection.models[model]?.collection.name ?? fallback,
     );
   }
+  // Discover possible IC pairs only. The normal attempt rules below resolve
+  // superseded grades, published snapshots and later attempts before display.
+  async icCandidates(
+    courseIds: Types.ObjectId[],
+    target: Pick<Scope, 'academicYear' | 'semester'>,
+    after?: string,
+  ) {
+    const [course, student] = after?.split(':') ?? [];
+    const earlier = (prefix: string) => ({
+      $or: [
+        { [prefix + 'academicYear']: { $lt: target.academicYear } },
+        {
+          [prefix + 'academicYear']: target.academicYear,
+          [prefix + 'semester']: {
+            $in:
+              target.semester === 'summer'
+                ? ['first', 'second']
+                : target.semester === 'second'
+                  ? ['first']
+                  : [],
+          },
+        },
+      ],
+    });
+    return this.collection('Grade', 'grades')
+      .aggregate<{ courseId: Types.ObjectId; studentId: Types.ObjectId }>([
+        {
+          $match: {
+            courseId: { $in: courseIds },
+            examType: 'final',
+            status: 'incomplete',
+            cleared: { $ne: true },
+            ...earlier(''),
+          },
+        },
+        { $project: { _id: 0, courseId: 1, studentId: 1 } },
+        {
+          $unionWith: {
+            coll: 'control_release_pointers',
+            pipeline: [
+              {
+                $match: {
+                  active: true,
+                  'scope.courseId': { $in: courseIds },
+                  'scope.component': 'final',
+                  ...earlier('scope.'),
+                },
+              },
+              {
+                $lookup: {
+                  from: 'control_releases',
+                  localField: 'releaseId',
+                  foreignField: '_id',
+                  as: 'release',
+                  pipeline: [
+                    {
+                      $project: {
+                        _id: 0,
+                        marks: {
+                          $filter: {
+                            input: '$marks',
+                            as: 'm',
+                            cond: {
+                              $and: [
+                                { $eq: ['$$m.examType', 'final'] },
+                                { $eq: ['$$m.status', 'incomplete'] },
+                              ],
+                            },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+              { $unwind: '$release' },
+              { $unwind: '$release.marks' },
+              {
+                $project: {
+                  _id: 0,
+                  courseId: '$scope.courseId',
+                  studentId: '$release.marks.studentId',
+                },
+              },
+            ],
+          },
+        },
+        ...(course && student
+          ? [
+              {
+                $match: {
+                  $or: [
+                    { courseId: { $gt: new Types.ObjectId(course) } },
+                    {
+                      courseId: new Types.ObjectId(course),
+                      studentId: { $gt: new Types.ObjectId(student) },
+                    },
+                  ],
+                },
+              },
+            ]
+          : []),
+        { $group: { _id: { courseId: '$courseId', studentId: '$studentId' } } },
+        { $replaceRoot: { newRoot: '$_id' } },
+        { $sort: { courseId: 1, studentId: 1 } },
+        { $limit: 251 },
+      ])
+      .toArray();
+  }
+
   async preview(
     scope: Scope,
     session?: ClientSession,
+    discoveryIds?: Types.ObjectId[],
   ): Promise<AttemptPreview> {
     const registrations = await this.connection
       .db!.collection<{ studentId: Types.ObjectId }>(
@@ -67,6 +179,7 @@ export class ControlAttemptStore {
           academicYear: scope.academicYear,
           semester: scope.semester,
           status: 'approved',
+          ...(discoveryIds ? { studentId: { $in: discoveryIds } } : {}),
           courses: { $in: [scope.courseCode.toUpperCase(), scope.courseCode] },
         },
         { session, projection: { studentId: 1 } },
@@ -80,22 +193,26 @@ export class ControlAttemptStore {
     ];
     if (registered.length > 10000)
       throw attemptConflict('ATTEMPT_SCOPE_TOO_LARGE');
+    // Discovery can show missing registrations. Writes always use the approved roster.
+    const roster = discoveryIds ?? registered;
+    const approvedIds = new Set(registered.map(String));
     const cancelled = await getCancelledControlStudents(
       this.connection,
-      registered,
+      roster,
       session,
     );
     const pending = await courseWithdrawalRequests(
       this.connection,
       scope,
       session,
+      discoveryIds,
     );
     const deferred = new Set(
       pending
-        .filter((request) => request.state === 'pending')
+        .filter((request) => discoveryIds || request.state === 'pending')
         .map((request) => String(request.studentId)),
     );
-    const ids = registered.filter(
+    const ids = roster.filter(
       (id) => !cancelled.has(String(id)) && !deferred.has(String(id)),
     );
     const marks = ids.length
@@ -285,13 +402,7 @@ export class ControlAttemptStore {
         nameAr?: string;
       }
     > = [];
-    const icSources: Array<{
-      studentId: string;
-      studentCode: string;
-      name: string;
-      nameAr?: string;
-      source: Source;
-    }> = [];
+    const icSources: IcSourceRow[] = [];
     const enteredFinalIds = new Set(
       current
         .filter((mark) => mark.examType === 'final')
@@ -329,7 +440,11 @@ export class ControlAttemptStore {
         attemptOrder(b).localeCompare(attemptOrder(a)),
       )[0];
       if (incomplete?.result.incomplete)
-        icSources.push({ ...identity, source: incomplete });
+        icSources.push({
+          ...identity,
+          source: incomplete,
+          ...(discoveryIds ? { registered: approvedIds.has(id) } : {}),
+        });
       // No final entry means no new whole-course attempt to compare. Financial
       // deferrals are checked by sheet approval and never replace an old result.
       if (previous && enteredFinalIds.has(id))

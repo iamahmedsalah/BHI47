@@ -92,10 +92,7 @@ export class ControlSheetsService {
     private readonly schemes: GradingSchemeService,
   ) {}
 
-  private async findScopedCourses(
-    user: AuthenticatedUser,
-    query: ControlTermQueryDto,
-  ) {
+  async findScopedCourses(user: AuthenticatedUser, query: ControlTermQueryDto) {
     this.access.assertPermission(user, PERMISSIONS.CONTROL_SHEETS_VIEW);
     const scoped = await this.access.listScopedCourseIds(
       user,
@@ -640,7 +637,8 @@ export class ControlSheetsService {
             : workflowState === 'IN_REVIEW' || isPartialInReview
               ? caps.canEditReview
               : caps.canEnter && ['DRAFT', 'RETURNED'].includes(workflowState)),
-        canCarryIc: sheet.component === 'final' && caps.canReview && caps.canEnter,
+        canCarryIc:
+          sheet.component === 'final' && caps.canReview && caps.canEnter,
         canEditReview: caps.canEditReview && canWriteGrades,
         canSubmit: caps.canSubmit,
         canReview: caps.canReview,

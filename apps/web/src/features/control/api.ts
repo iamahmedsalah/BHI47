@@ -823,6 +823,52 @@ export interface AttemptPreview {
     source: AttemptView;
   }>;
 }
+export type IcQueueRow = {
+  courseId: string;
+  courseName: string;
+  courseNameAr?: string;
+  courseNameEn?: string;
+  courseLevel: string;
+  courseCode: string;
+  studentId: string;
+  studentCode: string;
+  name: string;
+  nameAr?: string;
+  state:
+    | "ready"
+    | "registration"
+    | "locked"
+    | "scheme"
+    | "occupied"
+    | "carried"
+    | "create"
+    | "missing";
+  source: Pick<AttemptView, "academicYear" | "semester" | "fingerprint"> & {
+    finalId: string;
+    marks: Pick<
+      AttemptView["marks"][number],
+      "component" | "grade" | "maxGrade" | "status"
+    >[];
+  };
+};
+export async function listIcTransfers(
+  academicYear: string,
+  semester: Semester,
+  signal: AbortSignal,
+) {
+  const items: IcQueueRow[] = [];
+  let after: string | null = null;
+  do {
+    const response: { data: { items: IcQueueRow[]; next: string | null } } =
+      await api.get("/admin/control/ic-transfers", {
+        params: { academicYear, semester, after: after ?? undefined },
+        signal,
+      });
+    items.push(...response.data.items);
+    after = response.data.next;
+  } while (after);
+  return items;
+}
 export async function getControlAttempts(sheetId: string, page = 1, icSourceSheetId?: string) {
   const response = await api.get<AttemptPreview>(
     `/admin/control/sheets/${sheetId}/attempts`,
